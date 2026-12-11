@@ -67,11 +67,12 @@ bool skySatSeen(vec3 r, float stdMag, out vec3 enu, out float lit, out float mag
   mag = 99.0;
   if (enu.z <= 0.0) return false;
   lit = skySunlit(r, uSun);
-  if (lit > 0.001) {
+  if (lit >= 0.5) {
+    // Sunlit or not is decided at the middle of the core's shadow ramp, which sits on
+    // the same hard edge evaluateSky uses, so the picture and the counts agree exactly.
     // phase angle at the satellite between the Sun and the observer
     float ph = acos(clamp(-dot(dir, uSun), -1.0, 1.0));
-    // the penumbra ramp dims the light rather than switching it
-    mag = skyApparentMag(stdMag, range, ph, asin(enu.z)) - 2.5 * log(lit) * 0.4342945;
+    mag = skyApparentMag(stdMag, range, ph, asin(enu.z));
   }
   return true;
 }

@@ -47,7 +47,11 @@ if (q.get('census') === '1' || q.get('ctxtest') === '1') document.body.appendChi
 if (q.get('census') === '1') {
   const show = () => {
     const c = window.__skyCensus;
-    if (c) censusLine = `GPU census: above ${c.above}, sunlit ${c.aboveSunlit}, visible ${c.visible} (limit ${c.limitMag.toFixed(2)}, Sun ${c.sunAltDeg.toFixed(1)}°, ${c.exact ? 'exact' : 'half-float'})`;
+    if (!c) return;
+    const m = c.moon;
+    censusLine = `GPU census: above ${c.above}, sunlit ${c.aboveSunlit}, visible ${c.visible} (limit ${c.limitMag.toFixed(2)}, Sun ${c.sunAltDeg.toFixed(1)}°, ${c.exact ? 'exact' : 'half-float'})`
+      + `\nMoon (moonInfo): alt ${m.altDeg.toFixed(2)}° az ${m.azDeg.toFixed(2)}°, ${m.name}, ${(m.illuminated * 100).toFixed(1)}% lit`
+      + `, expected on screen at ${m.screen ? `(${m.screen.x.toFixed(1)}, ${m.screen.y.toFixed(1)}) CSS px` : 'off screen'}, drawn radius ${m.radiusDeg.toFixed(3)}° (real ${m.realRadiusDeg.toFixed(3)}°)`;
     redraw();
   };
   setInterval(show, 500);

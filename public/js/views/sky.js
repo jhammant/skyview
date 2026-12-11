@@ -1,18 +1,20 @@
 // The ground view: stand at state.lat/lon at state.timeMs and see the sky as it
-// would really look, stars and satellites judged by one rule.
+// would really look, stars and satellites judged by one rule, under the real Moon.
 // Contract: createSkyView(container, { store, fleet }) returns { resize(), setActive(on), dispose() }.
 //
 // Optional extras (used by dev-sky.html): opts.view = { proj: 'look'|'all', az, alt, fov }
 // sets the starting view; opts.census = true logs GPU counts of what the shader sees.
 
 import * as THREE from 'three';
-import { DEG, gmst, sunEci } from '../core/astro.js';
+import { DEG, gmst, sunEci, moonEci, moonInfo } from '../core/astro.js';
 import { shellUniforms, MAX_SHELLS } from '../core/orbits.js';
-import { limitingMag } from '../core/brightness.js';
-import { createBackground } from './sky/background.js';
+import { limitingMag, moonSkyNl } from '../core/brightness.js';
+import { createBackground, skyUniforms } from './sky/background.js';
+import { createMoon } from './sky/moon.js';
 import { createStars, parseStars, STAR_CATALOGUE_LIMIT } from './sky/stars.js';
 import { createSatellites, MODE } from './sky/satellites.js';
 import { createOverlay, compassWord } from './sky/overlay.js';
+import { projectEnu } from './sky/glsl.js';
 
 const STAR_URL = new URL('../../assets/stars/bsc5.bin', import.meta.url);
 const CAMERA_GAIN_MAG = 4;           // a camera reaches about 4 magnitudes fainter than the eye
@@ -21,6 +23,11 @@ const TRAIL_MIN_STEP_S = 0.25;          // draw a trail segment once at least th
 const TRAIL_SUBSTEP_S = 10;          // longer steps are split so curved paths stay curved
 const TRAIL_MAX_JUMP_S = 20 * 60;    // a bigger jump in time starts a fresh exposure
 const DISC_MARGIN = 26;              // CSS px round the whole-sky disc for N/E/S/W
+const MOON_MIN_RADIUS_PX = 3.5;      // CSS px: at wide fields the Moon is drawn at least this big
+const MOON_REFRESH_MS = 60000;       // the Moon moves 0.008° against the stars in a minute
+const ECLIPTIC_OBLIQUITY = 23.44 * DEG;
+
+const phaseWords = (name) => name.charAt(0).toLowerCase() + name.slice(1); // 'Full Moon' -> 'full Moon'
 
 export function twilightWord(sunAltDeg) {
   if (sunAltDeg >= 0) return 'Daylight';
@@ -54,7 +61,8 @@ export function createSkyView(container, { store, fleet, view: startView, census
   const userSetLook = startView && (startView.az != null || startView.alt != null || startView.fov != null);
   if (startView?.az != null) view.az = +startView.az;
   if (startView?.alt != null) view.alt = +startView.alt;
-  if (startView?.fov != null) view.fov = Math.max(30, Math.min(120, +startView.fov));
+  // the starting view may zoom past the reader's 30° limit, to inspect the Moon's disc (dev page)
+  if (startView?.fov != null) view.fov = Math.max(0.5, Math.min(120, +startView.fov));
 
   // ---- uniforms shared by every layer (same objects, so one update reaches all)
   const shellNow = { a: new Float32Array(MAX_SHELLS * 4), b: new Float32Array(MAX_SHELLS * 4) };
@@ -80,6 +88,7 @@ export function createSkyView(container, { store, fleet, view: startView, census
     uSpin0: { value: new THREE.Vector2(1, 0) },
     uSpin1: { value: new THREE.Vector2(1, 0) },
     uTrailDt: { value: 0 },
+    ...skyUniforms(),
   };
 
   const scene = new THREE.Scene();
@@ -87,6 +96,8 @@ export function createSkyView(container, { store, fleet, view: startView, census
   scene.add(bg.mesh);
   const sats = createSatellites(U, fleet);
   scene.add(sats.points);
+  const moonDisc = createMoon(U);
+  scene.add(moonDisc.mesh);
   let stars = null;
   let disposed = false;
   fetch(STAR_URL)
@@ -268,6 +279,99 @@ export function createSkyView(container, { store, fleet, view: startView, census
     return Math.max(0.2, Math.min(1, Math.pow(1 / crowd, 0.3)));
   }
 
+  // ---- the Moon
+  // moonInfo/moonEci allocate, so they run once a simulated minute (or on a new place);
+  // the direction from this observer is recomputed every frame without allocating.
+  const moonCache = { t: NaN, lat: NaN, lon: NaN, geo: [0, 0, 60], info: null };
+  const moonNow = { altDeg: -90, azDeg: 0, phaseAngleDeg: 180 };   // what limitingMag reads
+  const moonEnu = [0, 0, -1];
+  const moonDraw = { radDeg: 0.26, realDeg: 0.26, enlarged: 1 };   // angular radii, degrees
+  const ecPole = [0, -Math.sin(ECLIPTIC_OBLIQUITY), Math.cos(ECLIPTIC_OBLIQUITY)]; // ECI
+  const moonN = [0, 0, 1], moonE = [1, 0, 0];
+
+  function updateMoon(s) {
+    const c = moonCache;
+    if (!(Math.abs(s.timeMs - c.t) < MOON_REFRESH_MS) || s.lat !== c.lat || s.lon !== c.lon) {
+      c.info = moonInfo(s.lat, s.lon, s.timeMs);
+      const g = moonEci(s.timeMs);
+      c.geo[0] = g[0]; c.geo[1] = g[1]; c.geo[2] = g[2];
+      c.t = s.timeMs; c.lat = s.lat; c.lon = s.lon;
+    }
+    // topocentric direction: from the observer (obs.up is also its position, radius 1)
+    const dx = c.geo[0] - obs.up[0], dy = c.geo[1] - obs.up[1], dz = c.geo[2] - obs.up[2];
+    const dist = Math.hypot(dx, dy, dz);
+    for (let i = 0; i < 3; i++) {
+      const ax = i === 0 ? obs.east : i === 1 ? obs.north : obs.up;
+      moonEnu[i] = (dx * ax[0] + dy * ax[1] + dz * ax[2]) / dist;
+    }
+    moonNow.altDeg = Math.asin(Math.max(-1, Math.min(1, moonEnu[2]))) / DEG;
+    moonNow.azDeg = ((Math.atan2(moonEnu[0], moonEnu[1]) / DEG) + 360) % 360;
+    moonNow.phaseAngleDeg = c.info.phaseAngleDeg;
+    moonDraw.realDeg = Math.asin(0.2725 / dist) / DEG;   // radius; the Moon's radius is 0.2725 Earth radii
+
+    // lunar north is close to the ecliptic pole (within 1.5°, plus a few degrees of libration)
+    let px = 0, py = 0, pz = 0;
+    for (let i = 0; i < 3; i++) {
+      const ax = i === 0 ? obs.east : i === 1 ? obs.north : obs.up;
+      const v = ecPole[0] * ax[0] + ecPole[1] * ax[1] + ecPole[2] * ax[2];
+      if (i === 0) px = v; else if (i === 1) py = v; else pz = v;
+    }
+    // V points from the Moon to us; north is the pole with V taken out; east = north x V
+    const vx = -moonEnu[0], vy = -moonEnu[1], vz = -moonEnu[2];
+    const pv = px * vx + py * vy + pz * vz;
+    let nx = px - pv * vx, ny = py - pv * vy, nz = pz - pv * vz;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    moonN[0] = nx; moonN[1] = ny; moonN[2] = nz;
+    moonE[0] = ny * vz - nz * vy; moonE[1] = nz * vx - nx * vz; moonE[2] = nx * vy - ny * vx;
+  }
+
+  function moonUniforms() {
+    const up = moonNow.altDeg > 0;
+    U.uMoonEnu.value.fromArray(moonEnu);
+    U.uMoonUp.value = up ? 1 : 0;
+    // moonlit sky: nanolamberts from the core, mapped like the twilight sky (a dark
+    // site's ~60 nL is the night floor; brightness grows as about the 2/3 power)
+    const nl = moonSkyNl(moonNow.phaseAngleDeg, moonNow.altDeg);
+    U.uMoonLift.value = nl > 0 ? 5e-4 * Math.pow(nl / 60, 0.66) : 0;
+    const a = moonNow.phaseAngleDeg;
+    const rel = Math.pow(10, -0.4 * (0.026 * a + 4e-9 * a ** 4)); // brightness relative to full
+    U.uMoonGlow.value = up ? rel : 0;
+
+    // drawn size: real, or a floor of a few pixels so it can be found at wide fields
+    const H = dbSize.y || 1;
+    let pxAng;   // radians per device pixel at the Moon, along the more squeezed direction
+    if (view.proj === 0) {
+      const cosT = moonEnu[0] * view.camF[0] + moonEnu[1] * view.camF[1] + moonEnu[2] * view.camF[2];
+      pxAng = 2 / (view.scale[1] * H) * Math.max(cosT, 0.05) ** 2;
+    } else {
+      pxAng = Math.PI / (view.scale[1] * H);
+    }
+    const realRad = moonDraw.realDeg * DEG;
+    const rad = Math.max(realRad, MOON_MIN_RADIUS_PX * view.dpr * pxAng);
+    moonDraw.radDeg = rad / DEG;
+    moonDraw.enlarged = rad / realRad;
+    const mu = moonDisc.uniforms;
+    mu.uMoonRad.value = rad;
+    mu.uMoonShow.value = moonNow.altDeg > -moonDraw.radDeg ? 1 : 0;
+    // quad half-size: the projections stretch a small disc by up to about 1.6 near the rim
+    mu.uMoonBoxPx.value = (rad / pxAng) * 1.7 + 3;
+    mu.uMoonNorth.value.fromArray(moonN);
+    mu.uMoonEast.value.fromArray(moonE);
+    mu.uMoonDay.value = 1 - 0.7 * Math.min(1, Math.max(0, (sunAltDeg + 8) / 11));
+    // the Earth seen from the Moon is nearly full when the Moon is new
+    mu.uEarthshine.value = 0.012 * (1 - Math.cos(a * DEG)) / 2;
+  }
+
+  /** Where the Moon should be on screen, from moonInfo's alt/az (an independent route). */
+  function debugMoon() {
+    const i = moonCache.info;
+    const a = i.altDeg * DEG, z = i.azDeg * DEG;
+    const pt = projectEnu(view, Math.cos(a) * Math.sin(z), Math.cos(a) * Math.cos(z), Math.sin(a), { x: 0, y: 0 });
+    return { altDeg: i.altDeg, azDeg: i.azDeg, name: i.name, illuminated: i.illuminated, phaseAngleDeg: i.phaseAngleDeg,
+      screen: pt && { x: pt.x, y: pt.y }, radiusDeg: moonDraw.radDeg, realRadiusDeg: moonDraw.realDeg };
+  }
+
   // ---- readout
   let lastReadMs = -1e9;
   function updateReadout(s, nowMs) {
@@ -275,15 +379,28 @@ export function createSkyView(container, { store, fleet, view: startView, census
     lastReadMs = nowMs;
     const a = Math.round(Math.abs(sunAltDeg));
     const sun = sunAltDeg >= 0 ? `Sun ${a}° up` : `Sun ${a}° below the horizon`;
+    // Moonlight sets the limit when the limit without it would be fainter.
+    const moonless = limitingMag(sunAltDeg, s.darkLimit ?? 6.5);
+    const moonSets = moonNow.altDeg > 0 && eyeLimit < moonless - 0.05;
     let lim;
     if (mode === MODE.exposure) lim = `Camera reaches magnitude ${limit.toFixed(1)} (eye ${eyeLimit.toFixed(1)})`;
+    else if (moonSets) lim = `Moonlight hides stars fainter than magnitude ${eyeLimit.toFixed(1)}`;
     else lim = `Faintest visible: magnitude ${eyeLimit.toFixed(1)}`;
+    const info = moonCache.info;
+    const phase = `${phaseWords(info.name)}, ${Math.round(info.illuminated * 100)}% lit`;
+    let moon = moonNow.altDeg > 0
+      ? `Moon: ${phase}, ${Math.round(moonNow.altDeg)}° up`
+      : `Moon: below the horizon (${phase})`;
+    if (moonNow.altDeg > -moonDraw.radDeg && moonDraw.enlarged > 1.15) {
+      moon += `, drawn ${moonDraw.enlarged < 10 ? moonDraw.enlarged.toFixed(1) : Math.round(moonDraw.enlarged)} times life size`;
+    }
     const notes = [];
+    if (mode === MODE.exposure && moonSets) notes.push(`Moonlight limits the eye to magnitude ${eyeLimit.toFixed(1)}.`);
     if (mode === MODE.all) notes.push('Every satellite above the horizon; grey ones are in Earth’s shadow.');
     if (mode === MODE.exposure) notes.push(`Stars shown to magnitude ${STAR_CATALOGUE_LIMIT}.`);
-    notes.push('The Moon is not modelled.');
+    if (moonNow.altDeg > 0 && sunAltDeg < 0) notes.push('Glare close to the Moon is not modelled (the limit is the value overhead).');
     if (view.proj === 0) notes.push(`Facing ${compassWord(view.az)}, ${Math.round(view.alt)}° up.`);
-    overlay.setReadout(`<b>${twilightWord(sunAltDeg)}</b> · ${sun}<br>${lim}<br><span class="skv-note">${notes.join(' ')}</span>`);
+    overlay.setReadout(`<b>${twilightWord(sunAltDeg)}</b> · ${sun}<br>${lim}<br>${moon}<br><span class="skv-note">${notes.join(' ')}</span>`);
   }
 
   // ---- the frame
@@ -302,7 +419,8 @@ export function createSkyView(container, { store, fleet, view: startView, census
       sunEnu[i] = sun[0] * ax[0] + sun[1] * ax[1] + sun[2] * ax[2];
     }
     sunAltDeg = Math.asin(Math.max(-1, Math.min(1, sunEnu[2]))) / DEG;
-    eyeLimit = limitingMag(sunAltDeg, s.darkLimit ?? 6.5);
+    updateMoon(s);
+    eyeLimit = limitingMag(sunAltDeg, s.darkLimit ?? 6.5, moonNow);
     mode = MODE[s.skyMode] ?? MODE.eye;
     limit = mode === MODE.exposure ? eyeLimit + CAMERA_GAIN_MAG : eyeLimit;
     U.uDotCap.value = mode === MODE.exposure ? 2.4 : 8;
@@ -312,6 +430,7 @@ export function createSkyView(container, { store, fleet, view: startView, census
     bg.uniforms.uSunEnu.value.fromArray(sunEnu);
     bg.uniforms.uSunAltDeg.value = sunAltDeg;
     bg.uniforms.uDark.value = s.darkLimit ?? 6.5;
+    moonUniforms();
     if (stars) stars.uniforms.uStarLimit.value = limit;
     sats.uniforms.uMode.value = mode;
     sats.uniforms.uLimit.value = limit;
@@ -334,7 +453,7 @@ export function createSkyView(container, { store, fleet, view: startView, census
     if (wantCensus && nowMs - lastCensus > 1000) {
       lastCensus = nowMs;
       const c = sats.census(renderer, camera, eyeLimit);
-      window.__skyCensus = { ...c, limitMag: eyeLimit, sunAltDeg };
+      window.__skyCensus = { ...c, limitMag: eyeLimit, sunAltDeg, moon: debugMoon() };
       console.log(`[sky census] above=${c.above} sunlit=${c.aboveSunlit} visible=${c.visible} limit=${eyeLimit.toFixed(2)} sunAlt=${sunAltDeg.toFixed(2)} ${c.exact ? 'exact' : 'half-float'}`);
     }
   }
@@ -367,11 +486,11 @@ export function createSkyView(container, { store, fleet, view: startView, census
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
       overlay.dispose();
-      bg.dispose(); sats.dispose(); stars?.dispose();
+      bg.dispose(); sats.dispose(); moonDisc.dispose(); stars?.dispose();
       renderer.dispose();
       root.remove();
     },
     /** For tests and the dev page. */
-    debug: { renderer, view, census: () => sats.census(renderer, camera, eyeLimit) },
+    debug: { renderer, view, census: () => sats.census(renderer, camera, eyeLimit), moon: debugMoon },
   };
 }
