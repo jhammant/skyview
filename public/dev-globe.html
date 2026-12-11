@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyview: globe (development page)</title>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<style>html,body{margin:0;height:100%;background:#05070c;color:#dfe6f3;font:14px system-ui}#globe{position:fixed;inset:0}</style>
+</head>
+<body>
+<!--
+  Mounts only the globe, full window, for fixed-scene screenshots and checks.
+  Query parameters:
+    deploy=0|1|2   stage (default 1)          lat, lon, place   observer
+    t=<ISO time>   simulated instant           paused=1          stop the clock
+    rate=<n>       simulated s per real s      look=lat,lon      point the camera here instead
+    dist=<RE>      camera distance from the centre, Earth radii
+    frame=space    start in the "Let Earth turn" frame
+    debug=1        sub-solar marker plus console checks of the frames
+    bench=1        log frame times at deploy 0, 1 and 2 (bench=now: synchronously, at load)
+    tex=lo|hi      force a texture tier          hdr=0   use the no-float-buffer fallback
+    only=a,b       show only these constellation ids
+    click=x,y      click the canvas there (CSS px) and log the new place
+    goto=lat,lon   set the place from outside after a moment (the camera should glide)
+    lose=1         lose and restore the WebGL context
+-->
+<div id="globe"></div>
+<script type="module">
+import { CATALOGUE } from './js/data/catalogue.js';
+import { buildFleet, activeCount, satEci, shellAngles, sunlit } from './js/core/orbits.js';
+import { createStore, startClock } from './js/core/state.js';
+import { subSolarPoint, sunEci, gmst, DEG, observerEci } from './js/core/astro.js';
+import { createGlobeView } from './js/views/globe.js';
+import { latLonToScene, eciToSceneMatrix, sceneToLatLon } from './js/views/globe/frames.js';
+import * as THREE from 'three';
+
+const q = new URLSearchParams(location.search);
+const num = (k, d) => (q.has(k) ? Number(q.get(k)) : d);
+const init = {
+  deploy: num('deploy', 1),
+  playing: q.get('paused') !== '1',
+  rate: num('rate', 60),
+};
+if (q.has('only')) init.enabled = Object.fromEntries(CATALOGUE.map((c) => [c.id, q.get('only').split(',').includes(c.id)]));
+if (q.has('t')) init.timeMs = Date.parse(q.get('t'));
+if (q.has('lat')) { init.lat = num('lat'); init.lon = num('lon', 0); init.placeName = q.get('place'); }
+
+const store = createStore(init);
+const t0 = performance.now();
+const fleet = buildFleet(CATALOGUE);
+console.log(`fleet built: ${fleet.count} satellites in ${(performance.now() - t0).toFixed(0)} ms; active now ${activeCount(fleet, store.get())}`);
+startClock(store);
+const view = createGlobeView(document.getElementById('globe'), {
+  store, fleet, textureTier: q.get('tex') ?? undefined, noHdr: q.get('hdr') === '0',
+});
+addEventListener('resize', () => view.resize());
+window.globeView = view;
+window.store = store;
+const dbg = view.debug;
+if (q.get('frame') === 'space') dbg.setEarthFixed(false);
+if (q.has('look') || q.has('dist')) {
+  const [la, lo] = (q.get('look') ?? `${store.get().lat},${store.get().lon}`).split(',').map(Number);
+  dbg.lookAt(la, lo, num('dist', dbg.camera.position.length()));
+}
+console.log(`globe: hdr=${dbg.hdr} dpr=${dbg.renderer.getPixelRatio()} time=${new Date(store.get().timeMs).toISOString()}`);
+
+if (q.get('debug') === '1') {
+  const s = store.get();
+  const ss = subSolarPoint(s.timeMs);
+  dbg.addMarker(ss.lat, ss.lon, [1, 0.85, 0.1]);
+  // 1. The Sun the Earth shader uses must point at the sub-solar point.
+  requestAnimationFrame(() => {
+    const a = dbg.sunScene();
+    const b = latLonToScene(ss.lat, ss.lon, new THREE.Vector3());
+    console.log(`check sun: sub-solar ${ss.lat.toFixed(2)}, ${ss.lon.toFixed(2)}; shader Sun is ${(a.angleTo(b) / DEG).toFixed(4)}° away`);
+  });
+  // 2. No satellite above its shell's inclination latitude, through our scene transform.
+  const M = eciToSceneMatrix(gmst(s.timeMs), true, new THREE.Matrix3());
+  const angles = fleet.shells.map((sh) => shellAngles(sh, s.timeMs));
+  let worst = -90, worstShell = null;
+  const r = [0, 0, 0], v = new THREE.Vector3();
+  for (let i = 0; i < fleet.count; i += 7) {
+    const sh = fleet.shells[fleet.attrs[i * 4 + 2]];
+    satEci(fleet, i, angles, r);
+    const { lat } = sceneToLatLon(v.set(r[0], r[1], r[2]).applyMatrix3(M));
+    const lim = Math.min(sh.incDeg, 180 - sh.incDeg);
+    if (Math.abs(lat) - lim > worst) { worst = Math.abs(lat) - lim; worstShell = sh; }
+  }
+  console.log(`check inclination: highest |lat| minus shell limit = ${worst.toFixed(4)}° (shell ${worstShell.conId} ${worstShell.altKm} km ${worstShell.incDeg}°); must be <= 0`);
+  // 4. Space-fixed frame: the marker must sit where observerEci puts the observer (ECI, scene axes).
+  requestAnimationFrame(() => {
+    dbg.setEarthFixed(false);
+    dbg.step(performance.now());
+    const o = observerEci(s.lat, s.lon, s.timeMs).pos;
+    const want = new THREE.Vector3(o[0], o[2], -o[1]);
+    const got = dbg.observerWorld().normalize();
+    console.log(`check space frame: marker is ${(got.angleTo(want) / DEG).toFixed(4)}° from observerEci`);
+    dbg.setEarthFixed(true);
+    dbg.step(performance.now());
+    const gotFixed = dbg.observerWorld().normalize();
+    const wantFixed = latLonToScene(s.lat, s.lon, new THREE.Vector3());
+    console.log(`check earth frame: marker is ${(gotFixed.angleTo(wantFixed) / DEG).toFixed(4)}° from lat/lon`);
+  });
+  // 5. setActive(false) must stop rendering.
+  setTimeout(() => {
+    view.setActive(false);
+    const f0 = dbg.frames();
+    setTimeout(() => {
+      const f1 = dbg.frames();
+      view.setActive(true);
+      console.log(`check inactive: ${f1 - f0} frames rendered while inactive (must be 0)`);
+    }, 500);
+  }, 300);
+  // 3. Night side: share of active satellites more than 30° past the terminator that are in shadow.
+  const sun = sunEci(s.timeMs);
+  let deep = 0, deepDark = 0;
+  for (let i = 0; i < fleet.count; i += 3) {
+    if (fleet.attrs[i * 4 + 3] > s.deploy) continue;
+    satEci(fleet, i, angles, r);
+    const R = Math.hypot(r[0], r[1], r[2]);
+    if ((r[0] * sun[0] + r[1] * sun[1] + r[2] * sun[2]) / R < -0.5) { deep++; if (!sunlit(r, sun)) deepDark++; }
+  }
+  console.log(`check shadow: ${deepDark} of ${deep} sampled satellites more than 30° into the night are in shadow`);
+}
+
+function benchAll() {
+    const out = [];
+    for (const d of [0, 1, 2]) {
+      store.set({ deploy: d });
+      dbg.bench(10);
+      const r = dbg.bench(120);
+      out.push(`deploy ${d} (${activeCount(fleet, store.get())} active): mean ${r.mean.toFixed(2)} ms, median ${r.median.toFixed(2)}, p90 ${r.p90.toFixed(2)}`);
+    }
+    store.set({ deploy: num('deploy', 1) });
+    console.log(`bench (render + GPU finish, ${dbg.renderer.domElement.width}x${dbg.renderer.domElement.height} px): ${out.join(' | ')}`);
+}
+// Interaction tests.
+if (q.has('click')) {
+  // A real click path: pointer events on the canvas, as a mouse would send them.
+  setTimeout(() => {
+    const [x, y] = q.get('click').split(',').map(Number);
+    const c = dbg.renderer.domElement;
+    const ev = (type) => new PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: type === 'pointerdown' ? 1 : 0, bubbles: true });
+    c.dispatchEvent(ev('pointerdown'));
+    c.ownerDocument.dispatchEvent(ev('pointerup'));
+    c.dispatchEvent(ev('pointerup'));
+    const st = store.get();
+    console.log(`click at ${x},${y}: place is now ${st.lat}, ${st.lon} (placeName ${st.placeName})`);
+  }, 800);
+}
+if (q.has('goto')) {
+  setTimeout(() => {
+    const [lat, lon] = q.get('goto').split(',').map(Number);
+    store.set({ lat, lon, placeName: 'goto test' });
+    console.log(`goto: store set to ${lat}, ${lon}; camera should glide there`);
+    // Step the view with a synthetic clock so the check does not depend on rAF timing.
+    const t0 = performance.now();
+    const path = [];
+    for (let ms = 0; ms <= 1600; ms += 100) {
+      dbg.step(t0 + ms);
+      const c = sceneToLatLon(dbg.camera.position);
+      path.push(`${ms}:${c.lat.toFixed(1)},${c.lon.toFixed(1)}`);
+    }
+    console.log(`goto path (ms:lat,lon) ${path.join(' ')}`);
+  }, 600);
+}
+if (q.get('lose') === '1') {
+  const ext = dbg.renderer.getContext().getExtension('WEBGL_lose_context');
+  const c = dbg.renderer.domElement;
+  c.addEventListener('webglcontextrestored', () => console.log('context restored'));
+  c.addEventListener('webglcontextlost', () => console.log('context lost'));
+  setTimeout(() => { ext.loseContext(); setTimeout(() => ext.restoreContext(), 400); }, 800);
+}
+// bench=now runs synchronously before the load event (for headless runs without virtual time).
+if (q.get('bench') === 'now') benchAll();
+if (q.get('bench') === '1') {
+  setTimeout(() => {
+    benchAll();
+    // Real frame pacing from requestAnimationFrame.
+    let n = 0, first = 0;
+    const tick = (now) => {
+      if (n === 0) first = now;
+      if (++n <= 120) requestAnimationFrame(tick);
+      else console.log(`raf: ${((now - first) / 120).toFixed(2)} ms per frame over 120 frames`);
+    };
+    requestAnimationFrame(tick);
+  }, 1500);
+}
+</script>
+</body>
+</html>

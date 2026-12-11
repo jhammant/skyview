@@ -6,3 +6,7 @@ STATE.md
 .beads/
 briefs/
 *.log
+
+# the global gitignore hides /public/assets; this repo ships them
+!/public/assets
+!/public/assets/**
