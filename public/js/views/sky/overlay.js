@@ -9,7 +9,7 @@ const CSS = `
 .skv canvas.skv-gl{cursor:grab;outline:none}
 .skv canvas.skv-gl.skv-drag{cursor:grabbing}
 .skv-labels{pointer-events:none}
-.skv-proj{position:absolute;top:10px;left:10px;display:flex;border:1px solid rgba(200,215,240,.28);border-radius:7px;overflow:hidden;background:rgba(6,9,16,.72);font:12px/1 system-ui,sans-serif}
+.skv-proj{position:absolute;top:10px;right:10px;display:flex;border:1px solid rgba(200,215,240,.28);border-radius:7px;overflow:hidden;background:rgba(6,9,16,.72);font:12px/1 system-ui,sans-serif}
 .skv-proj button{all:unset;cursor:pointer;padding:7px 10px;color:#b9c4d8}
 .skv-proj button[aria-pressed=true]{background:rgba(150,180,230,.24);color:#fff}
 .skv-proj button:focus-visible{outline:2px solid #8fb4ff;outline-offset:-2px}

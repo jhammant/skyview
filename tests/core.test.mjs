@@ -129,3 +129,44 @@ test('star counts: about 2,400 above the horizon at magnitude 6, none in dayligh
   assert.equal(starsAboveHorizon(-3), 0);
   assert.ok(starsAboveHorizon(4) > 200 && starsAboveHorizon(4) < 300);
 });
+
+test('Moon: new at the 12 Aug 2026 total solar eclipse, full at the 3 Mar 2026 lunar eclipse', async () => {
+  const { moonInfo, moonEci } = await import('../public/js/core/astro.js');
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const sep = (ms) => { const m = moonEci(ms); const r = Math.hypot(...m); return Math.acos(dot(m.map((x) => x / r), sunEci(ms))) / DEG; };
+  near(sep(Date.UTC(2026, 7, 12, 17, 46)), 0, 1.0, 'solar eclipse separation');
+  near(sep(Date.UTC(2026, 2, 3, 11, 34)), 180, 1.0, 'lunar eclipse separation');
+  near(Math.hypot(...moonEci(Date.UTC(2026, 5, 1))), 60.3, 4, 'distance in Earth radii');
+  const full = moonInfo(0, 0, Date.UTC(2026, 2, 3, 11, 34));
+  assert.equal(full.name, 'Full Moon');
+  assert.ok(full.illuminated > 0.99);
+  const neu = moonInfo(40, -4, Date.UTC(2026, 7, 12, 17, 46));
+  assert.equal(neu.name, 'New Moon');
+  assert.ok(neu.illuminated < 0.01);
+  near(full.angularDiameterDeg, 0.52, 0.05);
+});
+
+test('Moon: a week after new it is a waxing half Moon, high in the evening sky', async () => {
+  const { moonInfo } = await import('../public/js/core/astro.js');
+  const m = moonInfo(51.5, 0, Date.UTC(2026, 7, 20, 3)); // first quarter 20 Aug 2026 02:46 UTC
+  assert.equal(m.name, 'First quarter');
+  assert.ok(m.waxing);
+  near(m.illuminated, 0.5, 0.03);
+  // a first-quarter Moon is due south around sunset: 90° east of the Sun
+  near(m.elongationDeg, 90, 3);
+});
+
+test('moonlight: a full Moon costs a dark site about two magnitudes, a city much less', async () => {
+  const { moonSkyNl } = await import('../public/js/core/brightness.js');
+  const full = { altDeg: 30, phaseAngleDeg: 0 };
+  const dark = limitingMag(-40, 6.8, full);
+  assert.ok(dark > 4.0 && dark < 5.0, `dark site under a full Moon: ${dark}`);
+  const city = limitingMag(-40, 4.0, full);
+  assert.ok(4.0 - city < 0.7 && 4.0 - city < 6.8 - dark, `city under a full Moon: ${city}`);
+  assert.equal(limitingMag(-40, 6.8, { altDeg: -5, phaseAngleDeg: 0 }), 6.8); // Moon below the horizon
+  assert.equal(limitingMag(-40, 6.8, null), 6.8);
+  assert.ok(limitingMag(-40, 6.8, { altDeg: 30, phaseAngleDeg: 135 }) > 6.3, 'a thin crescent barely matters');
+  assert.ok(moonSkyNl(0, 60) > moonSkyNl(90, 60) * 5, 'full is far brighter than half');
+  // twilight still wins when it is the brighter of the two
+  near(limitingMag(-6, 6.8, full), 2.5, 1e-9);
+});

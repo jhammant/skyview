@@ -71,6 +71,7 @@ export function createSkyView(container, { store, fleet, view: startView, census
     uCamF: { value: new THREE.Vector3() },
     uScale: { value: new THREE.Vector2(1, 1) },
     uPx: { value: 1 },
+    uDotCap: { value: 8 },
     uRes: { value: new THREE.Vector2(1, 1) },
     uShellA: { value: shellNow.a },
     uShellB: { value: shellNow.b },
@@ -304,6 +305,7 @@ export function createSkyView(container, { store, fleet, view: startView, census
     eyeLimit = limitingMag(sunAltDeg, s.darkLimit ?? 6.5);
     mode = MODE[s.skyMode] ?? MODE.eye;
     limit = mode === MODE.exposure ? eyeLimit + CAMERA_GAIN_MAG : eyeLimit;
+    U.uDotCap.value = mode === MODE.exposure ? 2.4 : 8;
 
     shellUniforms(fleet, s, shellNow);
     U.uDeploy.value = s.deploy;

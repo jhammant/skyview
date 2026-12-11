@@ -12,6 +12,7 @@ uniform int uProj;            // 0 look around (perspective), 1 whole sky (fishe
 uniform vec3 uCamR, uCamU, uCamF; // look-around camera axes (ENU): right, up, forward
 uniform vec2 uScale;          // look: 1/tan(half field) per axis; whole sky: disc radius in clip units per axis
 uniform float uPx;            // device pixels per CSS pixel
+uniform float uDotCap;        // largest dot, CSS px: 8 for the eye, small for a camera (a sensor records points, not discs)
 
 const vec4 SKY_OFF = vec4(2.0, 2.0, 2.0, 1.0); // outside the clip volume: nothing is drawn
 
@@ -38,7 +39,7 @@ export const GLSL_DOT = /* glsl */ `
 vec2 skyDot(float mag, float limit) {
   float d = limit - mag;
   float dd = max(d, 0.0);
-  float size = clamp(1.25 + 0.3 * dd + 0.1 * dd * dd, 1.25, 8.0) * uPx;
+  float size = clamp(1.25 + 0.3 * dd + 0.1 * dd * dd, 1.25, uDotCap) * uPx;
   float alpha = clamp(0.12 + 0.17 * d, 0.0, 1.0) * clamp(d * 2.0, 0.0, 1.0);
   return vec2(size, alpha);
 }

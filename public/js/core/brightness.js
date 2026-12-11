@@ -43,14 +43,51 @@ const TWILIGHT = [
   [0, -3.0], [-3, 0.0], [-6, 2.5], [-9, 4.2], [-12, 5.5], [-15, 6.3], [-18, 7.2],
 ];
 
-export function limitingMag(sunAltDeg, darkLimit = 6.5) {
+// Naked-eye limit <-> sky surface brightness (V magnitudes per square arcsecond),
+// the usual Schaefer / Garstang relation, and its inverse.
+const nelmFromSky = (v) => 7.93 - 5 * Math.log10(Math.pow(10, 4.316 - v / 5) + 1);
+const skyFromNelm = (m) => 5 * (4.316 - Math.log10(Math.pow(10, (7.93 - m) / 5) - 1));
+// Sky brightness in nanolamberts <-> V magnitudes per square arcsecond.
+const nlFromSky = (v) => 34.08 * Math.exp(20.7233 - 0.92104 * v);
+const skyFromNl = (b) => (20.7233 - Math.log(b / 34.08)) / 0.92104;
+
+/**
+ * Moonlight scattered into the sky at the zenith, in nanolamberts
+ * (Krisciunas & Schaefer 1991, "A model of the brightness of moonlight").
+ * @param phaseAngleDeg 0 = full Moon, 180 = new
+ * @param moonAltDeg    Moon's altitude; no moonlight when it is below the horizon
+ */
+export function moonSkyNl(phaseAngleDeg, moonAltDeg) {
+  if (!(moonAltDeg > 0)) return 0;
+  const a = Math.abs(phaseAngleDeg);
+  const istar = Math.pow(10, -0.4 * (3.84 + 0.026 * a + 4e-9 * a ** 4));
+  const rho = 90 - moonAltDeg; // angle between the Moon and the zenith
+  const f = Math.pow(10, 5.36) * (1.06 + Math.cos(rho * DEG) ** 2) + Math.pow(10, 6.15 - rho / 40);
+  const xMoon = 1 / Math.sqrt(1 - 0.96 * Math.sin(rho * DEG) ** 2);
+  return f * istar * Math.pow(10, -0.4 * EXTINCTION_K * xMoon) * (1 - Math.pow(10, -0.4 * EXTINCTION_K));
+}
+
+/**
+ * Faintest magnitude the unaided eye can see overhead.
+ * @param sunAltDeg  Sun's altitude (twilight)
+ * @param darkLimit  the site's limit on a clear moonless night (light pollution)
+ * @param moon       optional { altDeg, phaseAngleDeg } (see moonInfo): moonlight brightens
+ *                   the sky and lowers the limit. Glare close to the Moon itself is not modelled.
+ */
+export function limitingMag(sunAltDeg, darkLimit = 6.5, moon = null) {
   if (sunAltDeg >= 0) return -3.0 - Math.min(sunAltDeg, 10) * 0.1;
   let v = TWILIGHT[TWILIGHT.length - 1][1];
   for (let i = 1; i < TWILIGHT.length; i++) {
     const [a0, m0] = TWILIGHT[i - 1], [a1, m1] = TWILIGHT[i];
     if (sunAltDeg >= a1) { v = m0 + (m1 - m0) * (sunAltDeg - a0) / (a1 - a0); break; }
   }
-  return Math.min(v, darkLimit);
+  let site = darkLimit;
+  const moonNl = moon ? moonSkyNl(moon.phaseAngleDeg, moon.altDeg) : 0;
+  if (moonNl > 0) {
+    const dark = Math.min(darkLimit, 7.6); // the relation has no meaning beyond ~7.9
+    site = Math.min(darkLimit, nelmFromSky(skyFromNl(nlFromSky(skyFromNelm(dark)) + moonNl)));
+  }
+  return Math.min(v, site);
 }
 
 /** Site presets: faintest star visible overhead on a clear moonless night. */

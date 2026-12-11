@@ -12,7 +12,7 @@
 // the orbit, and how far the plane has turned (J2 precession, or tracking the
 // Sun for sun-synchronous shells).
 
-import { RE_KM, MU_KM3_S2, J2, DEG, TAU, EPOCH_MS, mod, sunMeanRa, observerEci, sunEci } from './astro.js';
+import { RE_KM, MU_KM3_S2, J2, DEG, TAU, EPOCH_MS, mod, sunMeanRa, observerEci, sunEci, moonInfo } from './astro.js';
 import { apparentMag, limitingMag } from './brightness.js';
 
 export const MAX_SHELLS = 96;
@@ -174,18 +174,21 @@ export function sunlit(r, sun) {
 /**
  * Count what an observer has overhead right now. Exact (every active satellite),
  * ~50 ms for a million; run it in a Web Worker or throttle it.
- * @returns {{ active, above, aboveSunlit, visible, brightestMag, limitMag, sunAltDeg,
+ * @returns {{ active, above, aboveSunlit, visible, brightestMag, limitMag, sunAltDeg, moon,
  *            perConstellation: {id, above, aboveSunlit, visible}[] }}
  *   above       above the horizon (min elevation minAltDeg, default 0)
  *   aboveSunlit above the horizon and in sunlight
- *   visible     ...and brighter than the naked-eye limit for this sky
+ *   visible     ...and brighter than the naked-eye limit for this sky (twilight, light
+ *               pollution and moonlight)
+ *   moon        moonInfo() for this observer and instant
  */
 export function evaluateSky(fleet, state, { minAltDeg = 0 } = {}) {
   const { timeMs, lat, lon, deploy } = state;
   const obs = observerEci(lat, lon, timeMs);
   const sun = sunEci(timeMs);
   const sunAltDeg = Math.asin(obs.up[0] * sun[0] + obs.up[1] * sun[1] + obs.up[2] * sun[2]) / DEG;
-  const limitMag = limitingMag(sunAltDeg, state.darkLimit ?? 6.5);
+  const moon = moonInfo(lat, lon, timeMs);
+  const limitMag = limitingMag(sunAltDeg, state.darkLimit ?? 6.5, moon);
   const sinMin = Math.sin(minAltDeg * DEG);
   const per = fleet.constellations.map((c) => ({ id: c.id, above: 0, aboveSunlit: 0, visible: 0 }));
   let active = 0, above = 0, aboveSunlit = 0, visible = 0, brightestMag = 99;
@@ -223,7 +226,7 @@ export function evaluateSky(fleet, state, { minAltDeg = 0 } = {}) {
       if (mag <= limitMag) { visible++; pc.visible++; }
     }
   }
-  return { active, above, aboveSunlit, visible, brightestMag, limitMag, sunAltDeg, perConstellation: per };
+  return { active, above, aboveSunlit, visible, brightestMag, limitMag, sunAltDeg, moon, perConstellation: per };
 }
 
 // GLSL shared by both views. Declare `in vec4 aSat;` yourself and call
