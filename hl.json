@@ -1,0 +1,7 @@
+{
+  "title": "Skyview: the night sky with every approved satellite in it",
+  "description": "Interactive simulation of what low-Earth-orbit megaconstellations look like from above and from the ground, from today's 12,000 satellites to the million-plus that regulators have approved.",
+  "static": "public",
+  "host": "skyview.hammantlabs.com",
+  "table": false
+}

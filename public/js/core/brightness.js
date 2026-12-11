@@ -1,0 +1,81 @@
+// How bright a satellite looks, and how faint the eye can see.
+// The same formulas exist in GLSL (see GLSL_BRIGHTNESS) so the picture and
+// the counted numbers always agree. tests/core.test.mjs checks both copies
+// against each other by evaluating the JS one only; keep them in step by hand.
+
+import { RE_KM, DEG } from './astro.js';
+
+/** Extinction coefficient, magnitudes per airmass (clear sea-level site). */
+export const EXTINCTION_K = 0.25;
+
+/**
+ * Diffuse-sphere phase function, normalised so F(90°) = 1.
+ * phase = angle at the satellite between the Sun and the observer (0 = fully lit face).
+ */
+export function phaseFactor(phaseRad) {
+  const f = (Math.sin(phaseRad) + (Math.PI - phaseRad) * Math.cos(phaseRad)); // F(90°)=1
+  return Math.max(f, 0.03);
+}
+
+/** Relative airmass (Kasten & Young 1989); altitude in degrees. */
+export function airmass(altDeg) {
+  const h = Math.max(altDeg, 0);
+  return 1 / (Math.sin(h * DEG) + 0.50572 * Math.pow(h + 6.07995, -1.6364));
+}
+
+/**
+ * Apparent visual magnitude of a sunlit satellite.
+ * @param stdMag  standard magnitude: at 1000 km range, phase angle 90° (half lit)
+ * @param rangeRe distance observer→satellite in Earth radii
+ * @param phaseRad phase angle
+ * @param altDeg  altitude above the horizon (for extinction relative to the zenith)
+ */
+export function apparentMag(stdMag, rangeRe, phaseRad, altDeg) {
+  const rangeKm = rangeRe * RE_KM;
+  return stdMag + 5 * Math.log10(rangeKm / 1000) - 2.5 * Math.log10(phaseFactor(phaseRad))
+    + EXTINCTION_K * (airmass(altDeg) - 1);
+}
+
+// Faintest magnitude the unaided eye can pick out at the zenith as twilight
+// deepens. Piecewise-linear in the Sun's altitude; capped by the site's
+// dark-sky limit (light pollution). Moonlight is not modelled.
+const TWILIGHT = [
+  [0, -3.0], [-3, 0.0], [-6, 2.5], [-9, 4.2], [-12, 5.5], [-15, 6.3], [-18, 7.2],
+];
+
+export function limitingMag(sunAltDeg, darkLimit = 6.5) {
+  if (sunAltDeg >= 0) return -3.0 - Math.min(sunAltDeg, 10) * 0.1;
+  let v = TWILIGHT[TWILIGHT.length - 1][1];
+  for (let i = 1; i < TWILIGHT.length; i++) {
+    const [a0, m0] = TWILIGHT[i - 1], [a1, m1] = TWILIGHT[i];
+    if (sunAltDeg >= a1) { v = m0 + (m1 - m0) * (sunAltDeg - a0) / (a1 - a0); break; }
+  }
+  return Math.min(v, darkLimit);
+}
+
+/** Site presets: faintest star visible overhead on a clear moonless night. */
+export const SKY_QUALITY = [
+  { id: 'city', label: 'City centre', darkLimit: 4.0 },
+  { id: 'suburb', label: 'Suburb', darkLimit: 5.0 },
+  { id: 'rural', label: 'Countryside', darkLimit: 6.0 },
+  { id: 'dark', label: 'Dark-sky site', darkLimit: 6.8 },
+];
+
+export const GLSL_BRIGHTNESS = /* glsl */ `
+const float SKY_RE_KM = 6378.137;
+const float SKY_EXT_K = 0.25;
+float skyPhaseFactor(float phase) {
+  return max(sin(phase) + (3.14159265 - phase) * cos(phase), 0.03);
+}
+float skyAirmass(float altRad) {
+  float hDeg = max(degrees(altRad), 0.0);
+  return 1.0 / (sin(radians(hDeg)) + 0.50572 * pow(hDeg + 6.07995, -1.6364));
+}
+// stdMag: magnitude at 1000 km and 90 deg phase. rangeRe in Earth radii.
+float skyApparentMag(float stdMag, float rangeRe, float phase, float altRad) {
+  float rangeKm = rangeRe * SKY_RE_KM;
+  return stdMag + 5.0 * log(rangeKm / 1000.0) / log(10.0)
+    - 2.5 * log(skyPhaseFactor(phase)) / log(10.0)
+    + SKY_EXT_K * (skyAirmass(altRad) - 1.0);
+}
+`;
