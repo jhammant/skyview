@@ -257,3 +257,30 @@ test('the phone label names how dark it is in one or two words', () => {
   assert.equal(skyWord(sunWords(51.5, 0, Date.UTC(2026, 11, 11, 0, 0))), 'Night');
   assert.equal(skyWord(sunWords(51.5, 0, Date.UTC(2026, 11, 11, 12, 0))), 'Daytime');
 });
+
+// ---- nightfall: where the page opens ----
+import { nightfall, DARK_ALT } from '../public/js/ui/time.js';
+
+test('nightfall is the moment the Sun reaches 18° below the horizon', () => {
+  // Arrange: London on 11 December 2026; astronomical twilight ends about 17:55 UTC.
+  const lat = 51.5072, lon = -0.1276;
+  // Act
+  const t = nightfall(lat, lon, '2026-12-11');
+  // Assert
+  near((t - Date.UTC(2026, 11, 11, 17, 55)) / MIN, 0, 8, 'nightfall');
+  near(sunAltitudeDeg(lat, lon, t), DARK_ALT, 0.05);
+  assert.equal(sunInWords(lat, lon, t + 5 * MIN).phase, 'night');
+  const e = nightEvents(lat, lon, '2026-12-11');
+  assert.ok(e.sunset < t && t < e.midnight);
+});
+
+test('nightfall is null where the sky never gets fully dark', () => {
+  // London at midsummer: the Sun only gets about 15° down.
+  assert.equal(nightfall(51.5072, -0.1276, '2026-06-21'), null);
+  // Tromsø in midsummer: the Sun never sets.
+  assert.equal(nightfall(69.65, 18.96, '2026-06-21'), null);
+  // The equator has a nightfall every night, a little over an hour after sunset.
+  const q = nightfall(-0.18, -78.47, '2026-06-21');
+  const qs = nightEvents(-0.18, -78.47, '2026-06-21').sunset;
+  assert.ok(q - qs > 60 * MIN && q - qs < 85 * MIN, `gap ${(q - qs) / MIN} min`);
+});

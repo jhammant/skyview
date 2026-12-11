@@ -2,7 +2,7 @@
 // with that night's real daylight and twilight, jump buttons, play and speed.
 // The clock display is refreshed a few times a second straight from the store,
 // without calling store.set every frame.
-import { nightOf, fromNight, nightEvents, nightGradient, toLocalSolar, formatHM, parseDate } from './time.js';
+import { nightOf, fromNight, nightEvents, nightfall, nightGradient, toLocalSolar, formatHM, parseDate } from './time.js';
 import { el } from './controls.js';
 import { moonInfo } from '../core/astro.js';
 import { jumpToMoonPhase, moonIcon, moonWords, moonUpLayer } from './moon.js';
@@ -23,7 +23,7 @@ export function mountWhen({ store }) {
   const moonText = document.getElementById('moon-words');
 
   let dragging = false;
-  let cacheKey = '', events = null;
+  let cacheKey = '', events = null, dark = null;
 
   // ----- date and slider -----
   date.addEventListener('change', () => {
@@ -50,6 +50,7 @@ export function mountWhen({ store }) {
   const jumpBtns = Object.fromEntries([...quick.querySelectorAll('[data-jump]')].map((b) => [b.dataset.jump, b]));
   jumpBtns.now.addEventListener('click', () => store.set({ timeMs: Date.now() }));
   jumpBtns['after-sunset'].addEventListener('click', () => events?.sunset != null && store.set({ timeMs: events.sunset + HOUR }));
+  jumpBtns.nightfall.addEventListener('click', () => dark != null && store.set({ timeMs: dark }));
   jumpBtns.midnight.addEventListener('click', () => events && store.set({ timeMs: events.midnight }));
   jumpBtns['before-sunrise'].addEventListener('click', () => events?.sunrise != null && store.set({ timeMs: events.sunrise - HOUR }));
   const moonJump = (target) => () => {
@@ -66,6 +67,8 @@ export function mountWhen({ store }) {
     if (key === cacheKey) return;
     cacheKey = key;
     events = nightEvents(s.lat, s.lon, night);
+    dark = nightfall(s.lat, s.lon, night);
+    jumpBtns.nightfall.disabled = dark == null;
     // The sky's colour through the night, with a pale strip along the bottom while the Moon is up.
     const moonLayer = moonUpLayer(s.lat, s.lon, night);
     const sky = nightGradient(s.lat, s.lon, night);

@@ -29,6 +29,9 @@ export default async ({ open, evalJs, shot, sleep, logs, send }) => {
   check('lede is built from the catalogue', /approved/.test(await text('#lede')));
   check('face-off numbers are numeric', Number.isFinite(num(await text('#fo-sats'))) && num(await text('#fo-stars')) > 0,
     `${await text('#fo-sats')} satellites vs ${await text('#fo-stars')} stars`);
+  // The page opens at nightfall, or in the middle of the night when it never gets fully dark.
+  const openWord = await evalJs(`document.getElementById('note-when').textContent`);
+  check('opens after dark, not in twilight', /Night|Nearly dark/.test(openWord), openWord);
   if (SHOTS) await shot(`${SHOTS}/e2e-default.png`);
 
   // 2. How many: the three stops.
@@ -67,6 +70,9 @@ export default async ({ open, evalJs, shot, sleep, logs, send }) => {
   const duskSats = num(await text('#fo-sats'));
   check('equator: far more satellites visible an hour after sunset than at midnight', duskSats > midnightSats * 5 + 10, `dusk ${duskSats}, midnight ${midnightSats}`);
   if (SHOTS) await shot(`${SHOTS}/e2e-quito-dusk.png`);
+  await evalJs(`document.querySelector('[data-jump="nightfall"]').click()`); await sleep(1300);
+  const fallWord = await evalJs(`document.getElementById('note-when').textContent`);
+  check('"Nightfall" jumps to full darkness', /Night|Nearly dark/.test(fallWord), fallWord);
 
   // 6. A click on the globe moves the observer.
   const before = await evalJs(`location.hash`);

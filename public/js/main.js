@@ -4,7 +4,7 @@ import { CATALOGUE, CATALOGUE_AS_OF } from './data/catalogue.js';
 import { buildFleet } from './core/orbits.js';
 import { createStore, startClock } from './core/state.js';
 import { decodeScene } from './ui/hash.js';
-import { toLocalSolar, nightEvents } from './ui/time.js';
+import { toLocalSolar, nightEvents, nightfall } from './ui/time.js';
 import { PLACES } from './ui/places.js';
 import { mountLayout } from './ui/layout.js';
 import { mountControls } from './ui/controls.js';
@@ -16,16 +16,18 @@ import { mountSkies } from './ui/skies.js';
 import { SKY_QUALITY, starsAboveHorizon } from './core/brightness.js';
 import { fmt } from './ui/format.js';
 
-const HOUR = 3600000;
-
-/** Default scene: London, everything approved, an hour after tonight's sunset, eye mode, countryside sky. */
+/**
+ * Default scene: London, everything approved, at tonight's nightfall, eye mode, countryside sky.
+ * Nightfall is when the sky first gets fully dark. In a London midsummer it never does, so the
+ * scene falls back to the middle of the night.
+ */
 function defaultScene() {
   const london = PLACES.find((p) => p.name === 'London') ?? PLACES[0];
   const night = toLocalSolar(Date.now(), london.lon).date;
   const ev = nightEvents(london.lat, london.lon, night);
   return {
     lat: london.lat, lon: london.lon, placeName: london.name,
-    timeMs: ev.sunset != null ? ev.sunset + HOUR : ev.midnight,
+    timeMs: nightfall(london.lat, london.lon, night) ?? ev.midnight,
     deploy: 1, skyMode: 'eye', enabled: {}, magOverride: {},
     darkLimit: (SKY_QUALITY.find((q) => q.id === 'rural') ?? SKY_QUALITY[0]).darkLimit,
   };
