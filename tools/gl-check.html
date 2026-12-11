@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- Checks the shared GLSL against the JavaScript reference: same satellites, same instant,
+     positions from the GPU (transform feedback) vs satEci on the CPU. Serve the repo root. -->
+<meta charset="utf-8"><title>gl-check</title><canvas id="c" width="4" height="4"></canvas>
+<script>addEventListener("error",e=>console.log("GLCHECK FAIL onerror "+e.message+" "+(e.filename||"")));addEventListener("unhandledrejection",e=>console.log("GLCHECK FAIL rejection "+e.reason));</script>
+<script type="module">
+import { CATALOGUE } from '../public/js/data/catalogue.js';
+import { buildFleet, shellUniforms, shellAngles, satEci, sunlit, GLSL_ORBIT, MAX_SHELLS } from '../public/js/core/orbits.js';
+import { GLSL_BRIGHTNESS, apparentMag } from '../public/js/core/brightness.js';
+import { sunEci } from '../public/js/core/astro.js';
+const gl = document.getElementById('c').getContext('webgl2');
+const fleet = buildFleet(CATALOGUE);
+const state = { timeMs: Date.UTC(2031, 6, 4, 3, 21, 7), enabled: {}, magOverride: {}, deploy: 2 };
+const vs = `#version 300 es
+precision highp float;
+${GLSL_ORBIT}
+${GLSL_BRIGHTNESS}
+in vec4 aSat;
+uniform vec3 uSun;
+out vec4 vOut; out vec2 vOut2;
+void main() {
+  vec3 p = skySatEci(aSat);
+  vOut = vec4(p, skySunlit(p, uSun));
+  vOut2 = vec2(skyApparentMag(skyStdMag(aSat), 0.2, 1.1, radians(35.0)), skyActive(aSat));
+  gl_Position = vec4(0.0); gl_PointSize = 1.0;
+}`;
+const fs = `#version 300 es
+precision highp float; out vec4 o; void main(){ o = vec4(1.0); }`;
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+try {
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+  gl.transformFeedbackVaryings(prog, ['vOut', 'vOut2'], gl.INTERLEAVED_ATTRIBS);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  const { a, b } = shellUniforms(fleet, state);
+  gl.uniform4fv(gl.getUniformLocation(prog, 'uShellA'), a);
+  gl.uniform4fv(gl.getUniformLocation(prog, 'uShellB'), b);
+  gl.uniform1f(gl.getUniformLocation(prog, 'uDeploy'), state.deploy);
+  const sun = sunEci(state.timeMs);
+  gl.uniform3fv(gl.getUniformLocation(prog, 'uSun'), sun);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, fleet.attrs, gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'aSat'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 0, 0);
+  const tf = gl.createTransformFeedback(); const out = gl.createBuffer();
+  gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, out); gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, fleet.count * 6 * 4, gl.STATIC_READ);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, out);
+  gl.enable(gl.RASTERIZER_DISCARD);
+  const t0 = performance.now();
+  gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, fleet.count); gl.endTransformFeedback();
+  gl.disable(gl.RASTERIZER_DISCARD);
+  const res = new Float32Array(fleet.count * 6);
+  gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER, 0, res);
+  const gpuMs = performance.now() - t0;
+  const angles = fleet.shells.map((s) => shellAngles(s, state.timeMs));
+  let maxErr = 0, litMismatch = 0, magErr = 0, n = 0; const r = [0, 0, 0];
+  for (let i = 0; i < fleet.count; i += 13) {
+    satEci(fleet, i, angles, r);
+    const e = Math.hypot(res[i * 6] - r[0], res[i * 6 + 1] - r[1], res[i * 6 + 2] - r[2]);
+    if (e > maxErr) maxErr = e;
+    const g = res[i * 6 + 3];
+    if (g === 0 || g === 1) { if (g !== sunlit(r, sun)) litMismatch++; }
+    const s = fleet.shells[fleet.attrs[i * 4 + 2]];
+    magErr = Math.max(magErr, Math.abs(res[i * 6 + 4] - apparentMag(s.stdMag, 0.2, 1.1, 35)));
+    n++;
+  }
+  const ok = maxErr < 2e-5 && litMismatch / n < 0.001 && magErr < 1e-3;
+  console.log(`GLCHECK ${ok ? 'PASS' : 'FAIL'} sats=${fleet.count} sampled=${n} maxPosErrRE=${maxErr.toExponential(2)} (=${(maxErr * 6378137).toFixed(1)} m) litMismatch=${litMismatch} magErr=${magErr.toExponential(2)} gpuMs=${gpuMs.toFixed(1)}`);
+} catch (e) { console.log('GLCHECK FAIL ' + e.message); }
+</script>
