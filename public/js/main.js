@@ -1,14 +1,89 @@
-// Scaffold entry point: builds the fleet once, starts the clock and mounts both views.
-import { CATALOGUE } from './data/catalogue.js';
+// Page entry: builds the fleet once, restores the scene from the link (or the
+// default scene), starts the clock, mounts both views and wires the controls.
+import { CATALOGUE, CATALOGUE_AS_OF } from './data/catalogue.js';
 import { buildFleet } from './core/orbits.js';
 import { createStore, startClock } from './core/state.js';
-import { createGlobeView } from './views/globe.js';
-import { createSkyView } from './views/sky.js';
+import { SKY_QUALITY } from './core/brightness.js';
+import { decodeScene } from './ui/hash.js';
+import { toLocalSolar, nightEvents } from './ui/time.js';
+import { PLACES } from './ui/places.js';
+import { mountLayout } from './ui/layout.js';
+import { mountControls } from './ui/controls.js';
+import { mountWhen } from './ui/when.js';
+import { mountReadout } from './ui/readout.js';
+import { mountShare } from './ui/share.js';
 
-const store = createStore();
+const HOUR = 3600000;
+
+/** Default scene: London, everything approved, an hour after tonight's sunset, eye mode, countryside sky. */
+function defaultScene() {
+  const london = PLACES.find((p) => p.name === 'London') ?? PLACES[0];
+  const night = toLocalSolar(Date.now(), london.lon).date;
+  const ev = nightEvents(london.lat, london.lon, night);
+  return {
+    lat: london.lat, lon: london.lon, placeName: london.name,
+    timeMs: ev.sunset != null ? ev.sunset + HOUR : ev.midnight,
+    deploy: 1, skyMode: 'eye', enabled: {}, magOverride: {},
+    darkLimit: (SKY_QUALITY.find((q) => q.id === 'rural') ?? SKY_QUALITY[0]).darkLimit,
+  };
+}
+
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fromLink = decodeScene(location.hash);
+const store = createStore({
+  ...defaultScene(),
+  ...(fromLink ?? {}),
+  // A shared link opens paused on its exact moment; so does a reader who prefers less motion.
+  playing: !reducedMotion && !fromLink,
+});
+
+const asOf = document.getElementById('as-of');
+asOf.textContent = new Date(`${CATALOGUE_AS_OF}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+asOf.dateTime = CATALOGUE_AS_OF;
+
 const fleet = buildFleet(CATALOGUE);
 startClock(store);
+
 const ctx = { store, fleet };
-const globe = createGlobeView(document.getElementById('globe'), ctx);
-const sky = createSkyView(document.getElementById('sky'), ctx);
-addEventListener('resize', () => { globe.resize(); sky.resize(); });
+const layout = mountLayout({ store });
+mountControls(ctx);
+mountWhen(ctx);
+mountReadout(ctx);
+mountShare(ctx);
+
+// ---------- Views ----------
+
+function hasWebGL2() {
+  try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
+}
+
+function note(container, text) {
+  container.replaceChildren();
+  const div = document.createElement('div');
+  div.className = 'view-note';
+  const p = document.createElement('p');
+  p.textContent = text;
+  div.append(p);
+  container.append(div);
+}
+
+async function mountView(id, modulePath, factory) {
+  const container = document.getElementById(id);
+  try {
+    const mod = await import(modulePath);
+    const view = mod[factory](container, ctx);
+    layout.register(id, view, container);
+  } catch (err) {
+    console.warn(`Skyview: the ${id} view could not start.`, err);
+    note(container, 'This view could not start in this browser. The numbers and controls still work.');
+  }
+}
+
+if (hasWebGL2()) {
+  mountView('globe', './views/globe.js', 'createGlobeView');
+  mountView('sky', './views/sky.js', 'createSkyView');
+} else {
+  const msg = 'This browser has no WebGL2, which Skyview needs to draw the satellites. Try a recent Chrome, Edge, Firefox or Safari, or turn on hardware acceleration. The live numbers below still work.';
+  note(document.getElementById('globe'), msg);
+  note(document.getElementById('sky'), msg);
+}

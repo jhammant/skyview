@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Method and sources: Skyview</title>
+<meta name="description" content="How Skyview works out where every satellite is, when it is lit, and how bright it looks, with the numbers and sources for every constellation.">
+<link rel="canonical" href="https://skyview.hammantlabs.com/about/">
+<meta name="theme-color" content="#070d1c">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Skyview">
+<meta property="og:title" content="Skyview: method and sources">
+<meta property="og:description" content="How Skyview models satellite orbits, sunlight and brightness, and where every number comes from.">
+<meta property="og:url" content="https://skyview.hammantlabs.com/about/">
+<meta property="og:image" content="https://skyview.hammantlabs.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://skyview.hammantlabs.com/og.png">
+<link rel="stylesheet" href="../css/skyview.css">
+<script type="module" src="../js/ui/about.js"></script>
+</head>
+<body class="about">
+<header class="about-head">
+  <a class="wordmark" href="../"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 22a13 13 0 0 1 26 0" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 22a9 9 0 0 1 18 0" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="1.5"/><circle cx="16" cy="9" r="1.6" fill="#f2d48a"/><circle cx="9" cy="14" r="1.1" fill="currentColor"/><circle cx="23" cy="14" r="1.1" fill="currentColor"/><path d="M2 25h28" stroke="currentColor" stroke-width="2"/></svg>Skyview</a>
+  <a href="../">Back to the sky</a>
+</header>
+
+<main class="prose">
+  <h1>Method and sources</h1>
+  <p class="intro">Skyview draws every satellite in the constellations below, not a sample, and counts exactly how many are above you, how many are in sunlight and how many are bright enough to see. This page says how, what it leaves out, and where each number comes from. Satellite numbers are as of <time id="as-of"></time>.</p>
+
+  <h2>Where the satellites are</h2>
+  <p>Each constellation is a set of shells. A shell is a group of satellites at one altitude and one inclination (the angle between the orbit and the equator). Within a shell the satellites are spread evenly over a number of orbital planes, with neighbouring planes offset from each other in the way Walker constellations are, plus a small random scatter. Every orbit is a perfect circle around a spherical Earth.</p>
+  <p>Orbits turn slowly because the Earth bulges at the equator (the J2 effect). Skyview includes this, so each shell's planes drift at the rate its altitude and inclination set. Sun-synchronous shells, the ones that pass over at the same local time every day, are instead kept at fixed local times, spread over a set range of hours.</p>
+  <p>Today's satellites are placed on their licensed shells, not from live tracking data. The positions are realistic in pattern and number, but a satellite you see in Skyview is not a particular real satellite at its real position.</p>
+  <p>Which satellites appear at each stage of the slider is decided at random within each shell: "in orbit today" shows the satellites that are up, and moving towards "everything approved" and then "everything filed" adds the rest a fraction at a time.</p>
+
+  <h2>When a satellite is lit</h2>
+  <p>The Sun's position comes from the Astronomical Almanac's low-precision formulae, good to about a hundredth of a degree. A satellite is in sunlight unless it is inside the Earth's shadow, which is treated as a cylinder the width of the Earth pointing away from the Sun. The pictures soften the shadow's edge a little to stand in for the penumbra; the counts use the sharp edge.</p>
+
+  <h2>How bright a satellite looks</h2>
+  <p>Each constellation has a standard magnitude: how bright one of its satellites would look 1,000 km away and half lit. From that, Skyview works out the apparent magnitude for every satellite above you. It gets fainter with the square of the distance. It depends on the phase angle (the angle at the satellite between the Sun and you) through the formula for a sphere that scatters light evenly, so a satellite opposite the Sun looks brighter than one towards it. And it is dimmed by the atmosphere: 0.25 magnitudes for each extra airmass below the zenith, using Kasten and Young's airmass formula.</p>
+  <p>Real satellites are not spheres. Flat panels and antennas make them brighter or fainter depending on how they are turned. For satellites not yet built nobody has measured anything, so their standard magnitude is an assumption, marked as one below, and you can change it on the main page.</p>
+
+  <h2>How faint you can see</h2>
+  <p>The faintest star you can see overhead depends on how dark the sky is. Skyview uses a curve that goes from about magnitude 2.5 when the Sun is 6° below the horizon to about 7 when it is 18° below, capped by the darkness of the site: 4.0 in a city centre, 5.0 in a suburb, 6.0 in the countryside and 6.8 at a dark-sky site. A satellite counts as visible to the unaided eye if it is lit and at least as bright as that limit.</p>
+  <p>The number of stars you could see comes from counts of stars brighter than each magnitude in the Yale Bright Star Catalogue (extrapolated beyond magnitude 6.5), halved because only half the sky is above the horizon. It does not take out stars dimmed by the atmosphere near the horizon, so it slightly overstates the stars.</p>
+
+  <h2>Time</h2>
+  <p>Times on the main page are local solar time: UTC plus one hour for each 15° of longitude east. That follows the Sun rather than the clocks in a country, and is within about a quarter of an hour of sundial time. Sunset and sunrise are when the centre of the Sun is 0.833° below the horizon.</p>
+
+  <h2>What is not modelled</h2>
+  <ul class="list">
+    <li>The Moon. Moonlight brightens the sky and hides faint stars and satellites; Skyview always assumes a moonless night.</li>
+    <li>Flares and glints, when a flat surface catches the Sun and flashes much brighter for a moment.</li>
+    <li>Real satellite attitudes, shapes and surface finishes, including darkening measures operators use.</li>
+    <li>Weather, haze and the glow of nearby towns towards the horizon.</li>
+    <li>Telescopes and cameras. "Visible" means visible to the unaided eye. The long-exposure mode shows trails but does not model a particular camera.</li>
+    <li>Refraction, elliptical orbits, launches in progress, satellites being lowered at the end of life, and debris.</li>
+    <li>Exact positions of today's satellites: they are placed on their licensed shells, as above.</li>
+  </ul>
+
+  <h2>The constellations</h2>
+  <p>Generated from the same catalogue file the simulation uses. "Filed" includes the approved satellites and adds those asked for but not approved.</p>
+  <div id="tables"></div>
+  <p class="small muted">More detail on every source is in <a href="https://github.com/jhammant/skyview/blob/main/docs/SOURCES.md">docs/SOURCES.md</a>.</p>
+
+  <h2>Credits</h2>
+  <ul class="list">
+    <li><a href="https://threejs.org/">three.js</a> draws the pictures (MIT licence).</li>
+    <li>Earth imagery from NASA (public domain).</li>
+    <li>Star counts and the star field from the Yale Bright Star Catalogue, 5th edition (Hoffleit and Warren, 1991).</li>
+  </ul>
+  <p>Skyview is open source under the MIT licence: <a href="https://github.com/jhammant/skyview">github.com/jhammant/skyview</a>. Built by Jon Hammant. Corrections are welcome as issues on GitHub.</p>
+</main>
+</body>
+</html>
