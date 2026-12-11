@@ -106,8 +106,9 @@ test('naked-eye limit: daylight hides everything, deep night reaches the site li
 test('London: low satellites are all in shadow at midwinter midnight, many are lit at midsummer midnight', () => {
   const fleet = buildFleet(CATALOGUE);
   const base = { ...DEFAULT_STATE, lat: 51.5072, lon: -0.1276, deploy: 1, enabled: { starmind: false, guowang: false } };
-  const winter = evaluateSky(fleet, { ...base, timeMs: Date.UTC(2026, 11, 21, 0, 0) });
-  const summer = evaluateSky(fleet, { ...base, timeMs: Date.UTC(2026, 5, 21, 0, 0) });
+  // 5° minimum elevation: OneWeb at 1,200 km is genuinely sunlit a couple of degrees above the northern horizon.
+  const winter = evaluateSky(fleet, { ...base, timeMs: Date.UTC(2026, 11, 21, 0, 0) }, { minAltDeg: 5 });
+  const summer = evaluateSky(fleet, { ...base, timeMs: Date.UTC(2026, 5, 21, 0, 0) }, { minAltDeg: 5 });
   assert.ok(winter.above > 100, `above horizon ${winter.above}`);
   assert.equal(winter.aboveSunlit, 0);
   assert.ok(summer.aboveSunlit > summer.above * 0.3, `summer lit ${summer.aboveSunlit}/${summer.above}`);

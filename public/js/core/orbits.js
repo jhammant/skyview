@@ -253,6 +253,6 @@ float skyActive(vec4 sat) {
 float skySunlit(vec3 r, vec3 sunDir) {
   float s = dot(r, sunDir);
   if (s > 0.0) return 1.0;
-  return smoothstep(0.998, 1.006, length(r - s * sunDir));
+  return smoothstep(0.997, 1.003, length(r - s * sunDir)); // centred on the CPU's hard edge at 1.0
 }
 `;
