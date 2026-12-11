@@ -1,15 +1,171 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Skyview</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skyview: the night sky with every approved satellite in it</title>
+<meta name="description" content="An interactive simulation of low-Earth-orbit satellite constellations. See the globe from above and the sky from the ground, anywhere and at any time, with today's satellites, everything regulators have approved, or everything filed.">
+<link rel="canonical" href="https://skyview.hammantlabs.com/">
+<meta name="theme-color" content="#070d1c">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Skyview">
+<meta property="og:title" content="Skyview: the night sky with every approved satellite in it">
+<meta property="og:description" content="See the sky from anywhere on Earth with today's satellites, everything regulators have approved, or everything filed. Honest physics, sourced numbers, open source.">
+<meta property="og:url" content="https://skyview.hammantlabs.com/">
+<meta property="og:image" content="https://skyview.hammantlabs.com/og.png">
+<meta property="og:image:alt" content="A globe wrapped in satellite shells beside the night sky seen from the ground">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Skyview: the night sky with every approved satellite in it">
+<meta name="twitter:description" content="See the sky from anywhere on Earth with today's satellites, everything regulators have approved, or everything filed.">
+<meta name="twitter:image" content="https://skyview.hammantlabs.com/og.png">
+<link rel="stylesheet" href="./css/skyview.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
-<style>html,body{margin:0;height:100%;background:#05070c;color:#dfe6f3;font:14px system-ui}#views{display:grid;grid-template-columns:1fr 1fr;height:100%}#views>div{position:relative;min-width:0;min-height:0}</style>
+<script type="module" src="./js/main.js"></script>
 </head>
 <body>
-<!-- Scaffold page: replaced by the real shell. It only proves the contract wires up. -->
-<div id="views"><div id="globe"></div><div id="sky"></div></div>
-<script type="module" src="./js/main.js"></script>
+<a class="skip" href="#dock">Skip to the controls</a>
+
+<div class="app" id="app">
+  <header class="masthead">
+    <h1 class="wordmark"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mark"></use></svg>Skyview</h1>
+    <p class="lede" id="lede">Working out how many satellites regulators have approved.</p>
+    <nav class="masthead-links" aria-label="Page">
+      <a href="#explain">What am I looking at?</a>
+      <button type="button" class="btn btn-quiet" id="copy-link">Copy link</button>
+    </nav>
+  </header>
+
+  <div class="switch" role="group" aria-label="Choose a view">
+    <button type="button" class="switch-btn" data-view="globe" aria-pressed="false">From above</button>
+    <button type="button" class="switch-btn" data-view="sky" aria-pressed="true">From the ground</button>
+  </div>
+
+  <main class="stage" id="stage">
+    <section class="pane" data-pane="globe" aria-labelledby="globe-title">
+      <h2 class="pane-title" id="globe-title">From above <span class="pane-sub">Click the globe to stand somewhere</span></h2>
+      <div class="view" id="globe"></div>
+    </section>
+    <section class="pane" data-pane="sky" aria-labelledby="sky-title">
+      <h2 class="pane-title" id="sky-title">From the ground <span class="pane-sub" id="sky-sub">London</span></h2>
+      <div class="view" id="sky"></div>
+    </section>
+  </main>
+
+  <section class="band" aria-label="What you could see, and when">
+    <div class="faceoff" aria-live="polite" aria-atomic="true">
+      <p class="fo-side fo-sats"><span class="fo-num" id="fo-sats">&nbsp;</span><span class="fo-cap">satellites you could see</span></p>
+      <p class="fo-side fo-stars"><span class="fo-num" id="fo-stars">&nbsp;</span><span class="fo-cap">stars you could see</span></p>
+      <p class="fo-ratio" id="fo-ratio">&nbsp;</p>
+    </div>
+    <p class="breakdown" id="breakdown">&nbsp;</p>
+
+    <div class="when" role="group" aria-labelledby="when-title">
+      <div class="when-top">
+        <h2 class="when-title" id="when-title">When?</h2>
+        <label class="field field-date"><span>Night of</span><input type="date" id="night-date" required></label>
+      </div>
+      <div class="when-top">
+        <label for="time-slider" class="clock"><span id="clock-local">--:--</span> local solar time<span class="muted" id="clock-utc"></span></label>
+        <div class="play-row">
+          <button type="button" class="btn" id="play" aria-pressed="false">Play</button>
+          <div class="seg seg-small" role="radiogroup" aria-label="Speed" id="speed"></div>
+        </div>
+      </div>
+      <p class="sunstate" id="sunstate">&nbsp;</p>
+      <input type="range" id="time-slider" min="0" max="1439" step="1" aria-describedby="clock-note">
+      <div class="ticks" aria-hidden="true"><span>12:00</span><span>18:00</span><span>00:00</span><span>06:00</span><span>12:00</span></div>
+      <div class="quick" id="quick" role="group" aria-label="Jump to">
+        <button type="button" class="btn btn-quiet" data-jump="now">Now</button>
+        <button type="button" class="btn btn-quiet" data-jump="after-sunset">An hour after sunset</button>
+        <button type="button" class="btn btn-quiet" data-jump="midnight">Midnight</button>
+        <button type="button" class="btn btn-quiet" data-jump="before-sunrise">An hour before sunrise</button>
+      </div>
+      <p class="small muted" id="quick-note" role="status"></p>
+      <p class="small muted" id="clock-note">Local solar time is UTC plus one hour for every 15° of longitude east. It follows the Sun, not the local clocks.</p>
+    </div>
+  </section>
+
+  <aside class="dock" id="dock" aria-label="Controls" tabindex="-1">
+    <button type="button" class="sheet-handle" id="sheet-handle" aria-expanded="false" aria-controls="dock-body">
+      <span class="sheet-grip" aria-hidden="true"></span><span id="sheet-label">More controls</span>
+    </button>
+
+    <section class="block block-howmany" aria-labelledby="howmany-title">
+      <h2 id="howmany-title">How many satellites?</h2>
+      <p class="shown"><span class="shown-num" id="shown-num">&nbsp;</span> <span class="shown-cap">satellites shown</span></p>
+      <p class="stage-words" id="stage-words">&nbsp;</p>
+      <div class="deploy">
+        <label for="deploy" class="visually-hidden">Which satellites to show, from today's to everything filed</label>
+        <input type="range" id="deploy" min="0" max="2" step="0.01" aria-describedby="stage-words">
+        <div class="stops" id="stops"></div>
+      </div>
+    </section>
+
+    <div id="dock-body" class="dock-body">
+      <section class="block" aria-labelledby="cons-title">
+        <div class="block-head">
+          <h2 id="cons-title">Constellations</h2>
+          <div class="chips" id="cons-quick" role="group" aria-label="Show constellations"></div>
+        </div>
+        <ul class="cons" id="cons"></ul>
+      </section>
+
+      <section class="block" aria-labelledby="where-title">
+        <h2 id="where-title">Where are you?</h2>
+        <div class="chips places" id="places" role="group" aria-label="Places"></div>
+        <p class="small muted" id="place-why">&nbsp;</p>
+        <div class="latlon">
+          <label class="field"><span>Latitude</span><input type="number" id="lat" min="-90" max="90" step="0.0001" inputmode="decimal"></label>
+          <label class="field"><span>Longitude</span><input type="number" id="lon" min="-180" max="180" step="0.0001" inputmode="decimal"></label>
+          <button type="button" class="btn" id="geo">Use my location</button>
+        </div>
+        <p class="small muted" id="geo-note" role="status"></p>
+        <fieldset class="field-set">
+          <legend>How dark is the sky there?</legend>
+          <div class="seg" id="skyq"></div>
+          <p class="small muted" id="skyq-note">&nbsp;</p>
+        </fieldset>
+      </section>
+
+      <section class="block" aria-labelledby="mode-title">
+        <h2 id="mode-title">What to draw in the sky</h2>
+        <div class="modes" id="modes" role="radiogroup" aria-labelledby="mode-title"></div>
+      </section>
+
+      <section class="block" aria-labelledby="bright-title">
+        <h2 id="bright-title">How bright?</h2>
+        <p class="small muted">Nobody has measured satellites that have not been built. These sliders set the brightness assumed for them. Lower numbers are brighter.</p>
+        <div id="bright"></div>
+      </section>
+    </div>
+  </aside>
+</div>
+
+<article class="explain" id="explain" aria-labelledby="explain-title">
+  <h2 id="explain-title">What am I looking at?</h2>
+  <p>On the left is the Earth from space with every satellite in the constellations listed here. On the right is the sky as you would see it from the ground at the place and time you choose. Each satellite is in one of three groups: <strong>in orbit today</strong>, <strong>approved</strong> by a regulator but not yet launched, or <strong>filed</strong> with regulators and not approved. The slider moves through them.</p>
+  <p>Satellites do not glow. You only see one when it is in sunlight and you are in the dark, which happens for an hour or two after sunset and before sunrise. In the middle of the night satellites in low orbits are in the Earth's shadow and vanish. Higher orbits stay lit for longer, and near midsummer at high latitudes the Sun never gets far enough below the horizon for any of them to go dark.</p>
+  <p>How bright a satellite looks depends on its size, shape, paint and the way it is turned. For satellites flying today there are measurements. For ones not yet built the brightness is an assumption, and you can change it under "How bright?".</p>
+  <p>Approval is permission, not a launch schedule. Licences come with deadlines (Starmind's own run to 2040), and operators can build fewer satellites than they are allowed. The numbers here show what has been allowed and asked for, not a forecast.</p>
+</article>
+
+<footer class="foot">
+  <p><a href="./about/">Method and sources</a> <a href="https://github.com/jhammant/skyview">Source code on GitHub</a></p>
+  <p>Built by Jon Hammant. Satellite numbers as of <time id="as-of"></time>.</p>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mark" viewBox="0 0 32 32">
+    <path d="M3 22a13 13 0 0 1 26 0" fill="none" stroke="currentColor" stroke-width="2"/>
+    <path d="M7 22a9 9 0 0 1 18 0" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="1.5"/>
+    <circle cx="16" cy="9" r="1.6" fill="#f2d48a"/><circle cx="9" cy="14" r="1.1" fill="currentColor"/>
+    <circle cx="23" cy="14" r="1.1" fill="currentColor"/><path d="M2 25h28" stroke="currentColor" stroke-width="2"/>
+  </symbol>
+</svg>
+<noscript><p class="nojs">Skyview needs JavaScript to run the simulation.</p></noscript>
 </body>
 </html>
