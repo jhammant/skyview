@@ -121,3 +121,10 @@ test('share of a 550 km, 53° shell above a mid-latitude horizon is a few percen
   const share = r.above / r.active;
   assert.ok(share > 0.03 && share < 0.09, `share ${share}`);
 });
+
+test('star counts: about 2,400 above the horizon at magnitude 6, none in daylight', async () => {
+  const { starsAboveHorizon } = await import('../public/js/core/brightness.js');
+  assert.equal(starsAboveHorizon(6), 2400);
+  assert.equal(starsAboveHorizon(-3), 0);
+  assert.ok(starsAboveHorizon(4) > 200 && starsAboveHorizon(4) < 300);
+});

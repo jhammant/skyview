@@ -79,3 +79,24 @@ float skyApparentMag(float stdMag, float rangeRe, float phase, float altRad) {
     + SKY_EXT_K * (skyAirmass(altRad) - 1.0);
 }
 `;
+
+// Stars over the whole sky brighter than a given visual magnitude (cumulative
+// counts from the Yale Bright Star Catalogue; beyond 6.5 extrapolated).
+const STAR_COUNTS = [[-1.5, 0], [0, 4], [1, 15], [2, 48], [3, 171], [4, 513], [5, 1602], [6, 4800], [6.5, 8768], [7, 14000]];
+
+/** Roughly how many stars an observer can see above the horizon at this limiting magnitude. */
+export function starsAboveHorizon(limitMag) {
+  if (limitMag <= STAR_COUNTS[0][0]) return 0;
+  const last = STAR_COUNTS[STAR_COUNTS.length - 1];
+  if (limitMag >= last[0]) return Math.round(last[1] / 2);
+  for (let i = 1; i < STAR_COUNTS.length; i++) {
+    const [m0, n0] = STAR_COUNTS[i - 1], [m1, n1] = STAR_COUNTS[i];
+    if (limitMag <= m1) {
+      // interpolate in log space (counts grow roughly exponentially with magnitude)
+      const f = (limitMag - m0) / (m1 - m0);
+      const n = n0 === 0 ? n1 * f : Math.exp(Math.log(n0) + (Math.log(n1) - Math.log(n0)) * f);
+      return Math.round(n / 2);
+    }
+  }
+  return 0;
+}
