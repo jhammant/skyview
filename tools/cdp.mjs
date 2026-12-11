@@ -33,9 +33,10 @@ const send = (method, params = {}) => new Promise((res) => { const i = ++id; pen
 await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const api = {
-  logs, sleep,
-  async open(url, w = 1600, h = 900, mobile = false) {
-    await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile });
+  logs, sleep, send,
+  async open(url, w = 1600, h = 900, mobile = false, dpr = 1) {
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: dpr, mobile });
+    await send('Emulation.setTouchEmulationEnabled', mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
     await send('Page.navigate', { url });
     await sleep(2500);
   },

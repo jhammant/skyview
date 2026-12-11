@@ -10,7 +10,7 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  (' + detail + ')' : ''}`);
 }
 
-export default async ({ open, evalJs, shot, sleep, logs }) => {
+export default async ({ open, evalJs, shot, sleep, logs, send }) => {
   const text = (sel) => evalJs(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? ''`);
   const fps = () => evalJs(`new Promise((res) => { const t = []; let last = performance.now();
     function f(now) { t.push(now - last); last = now; t.length < 180 ? requestAnimationFrame(f) : done(); }
@@ -87,13 +87,69 @@ export default async ({ open, evalJs, shot, sleep, logs }) => {
   const b = [await text('#shown-num'), await text('#fo-sats'), await text('#fo-stars')].join('|');
   check('share link reproduces the same numbers', a === b && hash !== before, `${a} vs ${b}`);
 
-  // 8. Phone: one view at a time, switchable.
-  await open(URL0, 390, 844, true); await sleep(2500);
-  await evalJs(`document.querySelector('[data-view="globe"]').click()`); await sleep(1200);
-  check('phone: switch to the globe', (await evalJs(`document.querySelector('[data-view="globe"]').getAttribute('aria-pressed')`)) === 'true');
+  // 8. Phone: one app screen. One view at a time, and every control in a tabbed
+  //    sheet with the picture still in sight. 390 x 664 is an iPhone with Safari's bars showing.
+  const PH = 664;
+  await open('about:blank'); await open(URL0, 390, PH, true, 3); await sleep(2500);
+  const tap = (sel) => evalJs(`document.querySelector(${JSON.stringify(sel)}).click()`);
+  const box = (sel) => evalJs(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, w: r.width, h: r.height }; })()`);
+  const onScreen = async (sel, h = PH) => { const r = await box(sel); return r.h > 0 && r.top >= 0 && r.bottom <= h + 1; };
+  const pressed = (view) => evalJs(`document.querySelector('[data-view="${view}"]').getAttribute('aria-pressed')`);
+  check('phone: no sideways scroll', await evalJs(`document.documentElement.scrollWidth <= innerWidth`));
+  check('phone: opens on the globe', (await pressed('globe')) === 'true');
+  const stageH = (await box('#stage')).h;
+  check('phone: the picture gets at least 45% of the screen', stageH >= 0.45 * PH, `${Math.round(stageH)} of ${PH} px`);
+  check('phone: the how-many slider is on the first screen', await onScreen('#deploy'));
+  check('phone: overhead count is shown', num(await text('#fo-above')) > 1000, await text('#fo-above'));
   if (SHOTS) await shot(`${SHOTS}/e2e-phone-globe.png`);
   const pf = await fps();
-  check('phone layout frame rate', pf.fps >= 30, `${pf.fps} fps`);
+  check('phone frame rate, globe', pf.fps >= 30, `${pf.fps} fps`);
+  await tap('[data-view="sky"]'); await sleep(1200);
+  check('phone: switch to the sky', (await pressed('sky')) === 'true' && (await pressed('globe')) === 'false');
+  const pf2 = await fps();
+  check('phone frame rate, sky', pf2.fps >= 30, `${pf2.fps} fps`);
+  await tap('.tab[data-tab="when"]'); await sleep(400);
+  check('phone: time slider and picture on screen together', (await onScreen('#time-slider')) && (await onScreen('#play')) && (await box('#stage')).h >= 200,
+    `picture ${Math.round((await box('#stage')).h)} px`);
+  await tap('.tab[data-tab="where"]'); await sleep(400);
+  check('phone: place controls and picture on screen together', (await onScreen('#geo')) && (await onScreen('#places')) && (await box('#stage')).h >= 200);
+  check('phone: a place can be chosen', await clickText('#places', 'Quito'));
+  await sleep(900);
+  check('phone: the picture is labelled with the place', (await text('#note-place')) === 'Quito', await text('#note-place'));
+  await tap('.tab[data-tab="display"]'); await sleep(400);
+  await clickText('#modes', 'Everything overhead'); await sleep(500);
+  check('phone: drawing mode can be changed', (await evalJs(`document.querySelector('#modes input:checked').value`)) === 'all');
+  check('phone: the chosen mode is explained', await evalJs(`getComputedStyle(document.querySelector('#modes input:checked').parentElement.querySelector('span')).display !== 'none'`));
+  await clickText('#modes', 'What your eye');
+  await tap('[data-view="globe"]'); await tap('.tab[data-tab="skies"]'); await sleep(400);
+  check('phone: examples are on screen', await onScreen('.sky-link'));
+  await tap('.sky-link'); await sleep(1500);
+  check('phone: an example opens the sky', (await pressed('sky')) === 'true' && (await evalJs(`location.hash.length`)) > 5);
+  await tap('.tab[data-tab="sats"]'); await sleep(300);
+  check('phone: the constellation list starts closed', !(await evalJs(`document.getElementById('cons').offsetHeight > 0`)));
+  await tap('#more-sats'); await sleep(400);
+  check('phone: "Constellations" opens the list', await evalJs(`document.getElementById('dock').classList.contains('open') && document.getElementById('cons').offsetHeight > 0`));
+  if (SHOTS) await shot(`${SHOTS}/e2e-phone-open.png`);
+  await tap('#sheet-handle'); await sleep(300);
+  const small = await evalJs(`(() => { const out = [];
+    for (const el of document.querySelectorAll('#app button, #app .seg label, #app .mode b, #app input[type=range], #app summary')) {
+      const r = el.getBoundingClientRect(); if (!r.width || !r.height || el.id === 'sheet-handle') continue;
+      if (r.height < 34) out.push((el.id || el.className || el.tagName) + ' ' + Math.round(r.height));
+    } return out.join(', '); })()`);
+  check('phone: every control is at least 34 px tall', small === '', small);
+  check('phone: still no sideways scroll', await evalJs(`document.documentElement.scrollWidth <= innerWidth`));
+
+  // 8b. On its side: picture left, controls right. Then widen without reloading: the page goes back to its desktop places.
+  await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 3, mobile: true }); await sleep(800);
+  const ls = await box('#stage'), ld = await box('#dock');
+  check('landscape phone: picture beside the controls', ls.w >= 400 && ls.h >= 380 && ld.top < 390 && ld.h > 150, `picture ${Math.round(ls.w)}x${Math.round(ls.h)}`);
+  if (SHOTS) await shot(`${SHOTS}/e2e-phone-landscape.png`);
+  await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(900);
+  check('widening restores the desktop layout', await evalJs(`document.querySelector('.when').parentElement.classList.contains('band')
+    && document.querySelector('.sky-words').parentElement.classList.contains('band') && document.querySelector('.skies').parentElement.id === 'app'
+    && document.querySelector('.sky-words').nextElementSibling === document.querySelector('.when')
+    && !document.querySelector('[data-pane="globe"]').hidden && !document.querySelector('[data-pane="sky"]').hidden
+    && document.getElementById('cons').offsetHeight > 0 && getComputedStyle(document.querySelector('.sheet-head')).display === 'none'`));
 
   // 9. About page renders its tables from the catalogue.
   await open(URL0 + 'about/', 1280, 900); await sleep(800);

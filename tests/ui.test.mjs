@@ -242,3 +242,18 @@ test('the count sentence names the Moon only when moonlight sets the limit', () 
   const thin = { altDeg: 10, phaseAngleDeg: 150 };
   assert.equal(moonlightWords({ moon: thin, sunAltDeg, limitMag: limitingMag(sunAltDeg, 4, thin) }, { darkLimit: 4 }), '');
 });
+
+// ---- the small label over the picture on a phone ----
+import { skyWord } from '../public/js/ui/readout.js';
+import { sunInWords as sunWords } from '../public/js/ui/time.js';
+
+test('the phone label names how dark it is in one or two words', () => {
+  assert.equal(skyWord({ phase: 'day', rising: false }), 'Daytime');
+  assert.equal(skyWord({ phase: 'civil', rising: false }), 'Dusk');
+  assert.equal(skyWord({ phase: 'nautical', rising: true }), 'Dawn');
+  assert.equal(skyWord({ phase: 'astronomical', rising: false }), 'Nearly dark');
+  assert.equal(skyWord({ phase: 'night', rising: false }), 'Night');
+  // London at local midnight in December is night; at local noon it is day.
+  assert.equal(skyWord(sunWords(51.5, 0, Date.UTC(2026, 11, 11, 0, 0))), 'Night');
+  assert.equal(skyWord(sunWords(51.5, 0, Date.UTC(2026, 11, 11, 12, 0))), 'Daytime');
+});

@@ -394,13 +394,15 @@ export function createSkyView(container, { store, fleet, view: startView, census
     if (moonNow.altDeg > -moonDraw.radDeg && moonDraw.enlarged > 1.15) {
       moon += `, drawn ${moonDraw.enlarged < 10 ? moonDraw.enlarged.toFixed(1) : Math.round(moonDraw.enlarged)} times life size`;
     }
+    // Each note carries a class so a small screen can keep only the ones that explain the picture.
     const notes = [];
-    if (mode === MODE.exposure && moonSets) notes.push(`Moonlight limits the eye to magnitude ${eyeLimit.toFixed(1)}.`);
-    if (mode === MODE.all) notes.push('Every satellite above the horizon; grey ones are in Earth’s shadow.');
-    if (mode === MODE.exposure) notes.push(`Stars shown to magnitude ${STAR_CATALOGUE_LIMIT}.`);
-    if (moonNow.altDeg > 0 && sunAltDeg < 0) notes.push('Glare close to the Moon is not modelled (the limit is the value overhead).');
-    if (view.proj === 0) notes.push(`Facing ${compassWord(view.az)}, ${Math.round(view.alt)}° up.`);
-    overlay.setReadout(`<b>${twilightWord(sunAltDeg)}</b> · ${sun}<br>${lim}<br>${moon}<br><span class="skv-note">${notes.join(' ')}</span>`);
+    if (mode === MODE.exposure && moonSets) notes.push(['limit', `Moonlight limits the eye to magnitude ${eyeLimit.toFixed(1)}.`]);
+    if (mode === MODE.all) notes.push(['key', 'Every satellite above the horizon; grey ones are in Earth’s shadow.']);
+    if (mode === MODE.exposure) notes.push(['key', `Stars shown to magnitude ${STAR_CATALOGUE_LIMIT}.`]);
+    if (moonNow.altDeg > 0 && sunAltDeg < 0) notes.push(['glare', 'Glare close to the Moon is not modelled (the limit is the value overhead).']);
+    if (view.proj === 0) notes.push(['facing', `Facing ${compassWord(view.az)}, ${Math.round(view.alt)}° up.`]);
+    const noteHtml = notes.map(([kind, text]) => `<span class="skv-n-${kind}">${text}</span>`).join(' ');
+    overlay.setReadout(`<span class="skv-main"><b>${twilightWord(sunAltDeg)}</b> · ${sun}<br>${lim}<br>${moon}<br></span><span class="skv-note">${noteHtml}</span>`);
   }
 
   // ---- the frame
