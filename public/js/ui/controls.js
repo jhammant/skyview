@@ -218,7 +218,7 @@ function mountSkyQuality(store) {
   function render(s) {
     let hit = false;
     for (const { q, input } of inputs) { input.checked = q.darkLimit === s.darkLimit; hit ||= input.checked; }
-    note.textContent = `On a clear moonless night the faintest star you could see overhead is magnitude ${s.darkLimit.toFixed(1)}${hit ? '' : ' (set by the link you opened)'}. Bigger numbers are fainter.`;
+    note.textContent = `On a clear moonless night the faintest star you could see overhead is magnitude ${s.darkLimit.toFixed(1)}${hit ? '' : ' (set by the link you opened)'}. Bigger numbers are fainter. Twilight and moonlight hide the faintest of these.`;
   }
   render(store.get());
   store.subscribe((s, p) => { if ('darkLimit' in p) render(s); });
@@ -227,9 +227,9 @@ function mountSkyQuality(store) {
 // ---------- What to draw ----------
 
 const MODES = [
-  ['eye', 'What your eye would see', 'Only satellites in sunlight and bright enough for the unaided eye under this sky.'],
-  ['all', 'Everything overhead', 'Every satellite above the horizon, lit or in shadow, faint or bright.'],
-  ['exposure', 'Long exposure', 'Satellite trails as a camera on a tripod would record them over a few minutes.'],
+  ['eye', 'What your eye would see', 'Only satellites in sunlight and bright enough for the unaided eye under this sky, Moon included.'],
+  ['all', 'Everything overhead', 'Every satellite above the horizon, faint or bright. Grey ones are in the Earth\u2019s shadow.'],
+  ['exposure', 'Long exposure', 'What a camera on a tripod records: 4 magnitudes fainter than the eye, with trails that fade over about 4 simulated minutes. Stars are drawn only to magnitude 6.5, so a real photo would show many more.'],
 ];
 
 function mountModes(store) {

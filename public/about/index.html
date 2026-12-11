@@ -32,7 +32,7 @@
 
   <h2>Where the satellites are</h2>
   <p>Each constellation is a set of shells. A shell is a group of satellites at one altitude and one inclination (the angle between the orbit and the equator). Within a shell the satellites are spread evenly over a number of orbital planes, with neighbouring planes offset from each other in the way Walker constellations are, plus a small random scatter. Every orbit is a perfect circle around a spherical Earth.</p>
-  <p>Orbits turn slowly because the Earth bulges at the equator (the J2 effect). Skyview includes this, so each shell's planes drift at the rate its altitude and inclination set. Sun-synchronous shells, the ones that pass over at the same local time every day, are instead kept at fixed local times, spread over a set range of hours.</p>
+  <p>Orbits turn slowly because the Earth bulges at the equator (the J2 effect). Skyview includes this, so each shell's planes drift at the rate its altitude and inclination set. Sun-synchronous shells, the ones that pass over at the same local time every day, are kept at their local time, spread over a set range of hours, when one is published or assumed (see below). Those with no local time at all sit at every local time, and still turn with the Sun.</p>
   <p>Today's satellites are placed on their licensed shells, not from live tracking data. The positions are realistic in pattern and number, but a satellite you see in Skyview is not a particular real satellite at its real position.</p>
   <p>Which satellites appear at each stage of the slider is decided at random within each shell: "in orbit today" shows the satellites that are up, and moving towards "everything approved" and then "everything filed" adds the rest a fraction at a time.</p>
 
@@ -43,8 +43,13 @@
   <p>Each constellation has a standard magnitude: how bright one of its satellites would look 1,000 km away and half lit. From that, Skyview works out the apparent magnitude for every satellite above you. It gets fainter with the square of the distance. It depends on the phase angle (the angle at the satellite between the Sun and you) through the formula for a sphere that scatters light evenly, so a satellite opposite the Sun looks brighter than one towards it. And it is dimmed by the atmosphere: 0.25 magnitudes for each extra airmass below the zenith, using Kasten and Young's airmass formula.</p>
   <p>Real satellites are not spheres. Flat panels and antennas make them brighter or fainter depending on how they are turned. For satellites not yet built nobody has measured anything, so their standard magnitude is an assumption, marked as one below, and you can change it on the main page.</p>
 
+  <h2>The Moon</h2>
+  <p>The Moon's position comes from the Astronomical Almanac's low-precision series, good to about 0.3°, less than the Moon's own width. Parallax is included: seen from the Earth's surface rather than its centre, the Moon shifts by up to a degree. Its phase follows from where the Sun and Moon are, and the page's "Next new Moon" and "Next full Moon" buttons search forward in the same model, so they can differ from published times by an hour or so.</p>
+  <p>Moonlight brightens the sky. Skyview works out how much with Krisciunas and Schaefer's model of the brightness of moonlight (1991), evaluated overhead, and turns the brighter sky into a brighter limit for what the eye can see. The glare close to the Moon itself, which hides even more in that part of the sky, is not modelled.</p>
+
   <h2>How faint you can see</h2>
-  <p>The faintest star you can see overhead depends on how dark the sky is. Skyview uses a curve that goes from about magnitude 2.5 when the Sun is 6° below the horizon to about 7 when it is 18° below, capped by the darkness of the site: 4.0 in a city centre, 5.0 in a suburb, 6.0 in the countryside and 6.8 at a dark-sky site. A satellite counts as visible to the unaided eye if it is lit and at least as bright as that limit.</p>
+  <p>The faintest star you can see overhead depends on how dark the sky is. Skyview uses a curve that goes from about magnitude 2.5 when the Sun is 6° below the horizon to about 7 when it is 18° below, capped by the darkness of the site: 4.0 in a city centre, 5.0 in a suburb, 6.0 in the countryside and 6.8 at a dark-sky site. Moonlight hides still more, as above. A satellite counts as visible to the unaided eye if it is lit and at least as bright as that limit.</p>
+  <p>The long-exposure drawing mode stands in for a camera on a tripod: it reaches 4 magnitudes fainter than the eye, and satellite trails fade over about 4 simulated minutes. Stars are drawn from the catalogue only down to magnitude 6.5, so a real photo would show many more stars than the picture does. The counts on the page are always for the unaided eye.</p>
   <p>The number of stars you could see comes from counts of stars brighter than each magnitude in the Yale Bright Star Catalogue (extrapolated beyond magnitude 6.5), halved because only half the sky is above the horizon. It does not take out stars dimmed by the atmosphere near the horizon, so it slightly overstates the stars.</p>
 
   <h2>Time</h2>
@@ -52,25 +57,34 @@
 
   <h2>What is not modelled</h2>
   <ul class="list">
-    <li>The Moon. Moonlight brightens the sky and hides faint stars and satellites; Skyview always assumes a moonless night.</li>
+    <li>Glare near the Moon, and moonlight anywhere other than overhead: the Moon's effect is worked out for the sky straight up.</li>
     <li>Flares and glints, when a flat surface catches the Sun and flashes much brighter for a moment.</li>
     <li>Real satellite attitudes, shapes and surface finishes, including darkening measures operators use.</li>
     <li>Weather, haze and the glow of nearby towns towards the horizon.</li>
-    <li>Telescopes and cameras. "Visible" means visible to the unaided eye. The long-exposure mode shows trails but does not model a particular camera.</li>
+    <li>Telescopes and particular cameras. "Visible" means visible to the unaided eye. The long-exposure mode is a general stand-in, not a model of one camera.</li>
     <li>Refraction, elliptical orbits, launches in progress, satellites being lowered at the end of life, and debris.</li>
     <li>Exact positions of today's satellites: they are placed on their licensed shells, as above.</li>
+  </ul>
+
+  <h2>The biggest assumptions</h2>
+  <p>Most numbers in the catalogue come straight from licences, filings and measurements. A few could not, and three of them change the picture more than the rest.</p>
+  <ul class="list">
+    <li><strong>Starmind's brightness.</strong> No Starmind satellite exists and the licence sets no brightness limit. Each one carries about 1,000 m² of solar array and radiator, about 8.6 times a Starlink V2 Mini, so scaling the Mini's measured brightness by area gives a standard magnitude of about 4.9, rounded to 5.0. The plausible range runs from 2.0 (surfaces as bright as the first Starlinks) to 7.0 (dimming that fully cancels the extra size). You can set any value in that range on the main page.</li>
+    <li><strong>Where Starmind's sun-synchronous satellites fly.</strong> No local time has been published for them. SpaceX says the system gets near-constant sunlight, which in a sun-synchronous orbit means a dawn-dusk orbit along the line between day and night, so that is where Skyview puts them. Dawn-dusk satellites stay in sunlight all night in summer at mid and high latitudes, so this matters a great deal for the view from the ground. Starmind's three 30° shells are not sun-synchronous and make a useful comparison.</li>
+    <li><strong>What "approved" means for Chinese systems.</strong> China does not publish constellation licences. Skyview counts as approved only the satellites the state has actually let launch. Counting all of Guowang and Qianfan as approved would add about 29,400 to the approved total, about 3%.</li>
   </ul>
 
   <h2>The constellations</h2>
   <p>Generated from the same catalogue file the simulation uses. "Filed" includes the approved satellites and adds those asked for but not approved.</p>
   <div id="tables"></div>
-  <p class="small muted">More detail on every source is in <a href="https://github.com/jhammant/skyview/blob/main/docs/SOURCES.md">docs/SOURCES.md</a>.</p>
+  <p class="small muted">Every source is listed with notes in <a href="https://github.com/jhammant/skyview/blob/main/docs/SOURCES.md">docs/SOURCES.md</a>, and every choice we had to make in <a href="https://github.com/jhammant/skyview/blob/main/docs/CATALOGUE-NOTES.md">docs/CATALOGUE-NOTES.md</a>.</p>
 
   <h2>Credits</h2>
   <ul class="list">
-    <li><a href="https://threejs.org/">three.js</a> draws the pictures (MIT licence).</li>
-    <li>Earth imagery from NASA (public domain).</li>
-    <li>Star counts and the star field from the Yale Bright Star Catalogue, 5th edition (Hoffleit and Warren, 1991).</li>
+    <li><a href="https://threejs.org/">three.js</a> r187 draws the pictures (MIT licence).</li>
+    <li>Earth by day: NASA Blue Marble Next Generation (December 2004). Earth at night: NASA Black Marble 2016. Both public domain.</li>
+    <li>Stars and star counts: the Yale Bright Star Catalogue, 5th edition (Hoffleit and Warren, 1991).</li>
+    <li>Moon position: Astronomical Almanac low-precision formulae. Moonlight: Krisciunas and Schaefer (1991), "A model of the brightness of moonlight".</li>
   </ul>
   <p>Skyview is open source under the MIT licence: <a href="https://github.com/jhammant/skyview">github.com/jhammant/skyview</a>. Built by Jon Hammant. Corrections are welcome as issues on GitHub.</p>
 </main>

@@ -4,6 +4,8 @@
 // without calling store.set every frame.
 import { nightOf, fromNight, nightEvents, nightGradient, toLocalSolar, formatHM, parseDate } from './time.js';
 import { el } from './controls.js';
+import { moonInfo } from '../core/astro.js';
+import { jumpToMoonPhase, moonIcon, moonWords, moonUpLayer } from './moon.js';
 
 const HOUR = 3600000;
 const SPEEDS = [[1, 'Real time'], [60, '1 min/s'], [600, '10 min/s']];
@@ -17,6 +19,8 @@ export function mountWhen({ store }) {
   const speedBox = document.getElementById('speed');
   const quick = document.getElementById('quick');
   const quickNote = document.getElementById('quick-note');
+  const moonLit = document.getElementById('moon-lit');
+  const moonText = document.getElementById('moon-words');
 
   let dragging = false;
   let cacheKey = '', events = null;
@@ -48,6 +52,13 @@ export function mountWhen({ store }) {
   jumpBtns['after-sunset'].addEventListener('click', () => events?.sunset != null && store.set({ timeMs: events.sunset + HOUR }));
   jumpBtns.midnight.addEventListener('click', () => events && store.set({ timeMs: events.midnight }));
   jumpBtns['before-sunrise'].addEventListener('click', () => events?.sunrise != null && store.set({ timeMs: events.sunrise - HOUR }));
+  const moonJump = (target) => () => {
+    const s = store.get();
+    const j = jumpToMoonPhase(s.timeMs, s.lon, target);
+    if (j) store.set({ timeMs: j.timeMs });
+  };
+  jumpBtns['new-moon'].addEventListener('click', moonJump(0));
+  jumpBtns['full-moon'].addEventListener('click', moonJump(180));
 
   function refreshNight(s) {
     const { night } = nightOf(s.timeMs, s.lon);
@@ -55,7 +66,10 @@ export function mountWhen({ store }) {
     if (key === cacheKey) return;
     cacheKey = key;
     events = nightEvents(s.lat, s.lon, night);
-    slider.style.setProperty('--track', nightGradient(s.lat, s.lon, night));
+    // The sky's colour through the night, with a pale strip along the bottom while the Moon is up.
+    const moonLayer = moonUpLayer(s.lat, s.lon, night);
+    const sky = nightGradient(s.lat, s.lon, night);
+    slider.style.setProperty('--track', moonLayer ? `${moonLayer} left bottom / 100% 4px no-repeat, ${sky}` : sky);
     if (document.activeElement !== date) date.value = night;
     const noSet = events.sunset == null, noRise = events.sunrise == null;
     jumpBtns['after-sunset'].disabled = noSet;
@@ -71,10 +85,23 @@ export function mountWhen({ store }) {
     speedInputs.forEach((i) => { i.checked = Number(i.value) === s.rate; });
   }
 
-  let lastShown = '';
+  let lastShown = '', lastMoon = '';
+  function renderMoon(s) {
+    const m = moonInfo(s.lat, s.lon, s.timeMs);
+    const words = moonWords(m);
+    const icon = moonIcon(m.illuminated, m.waxing, s.lat < 0);
+    const key = `${words}|${icon.d}|${icon.mirror}`;
+    if (key === lastMoon) return;
+    lastMoon = key;
+    moonText.textContent = `Moon: ${words}.`;
+    moonLit.setAttribute('d', icon.d);
+    moonLit.setAttribute('transform', icon.mirror ? 'matrix(-1 0 0 1 24 0)' : '');
+  }
+
   function tickDisplay() {
     const s = store.get();
     refreshNight(s);
+    renderMoon(s);
     const { minutes } = nightOf(s.timeMs, s.lon);
     if (!dragging && document.activeElement !== slider) slider.value = String(Math.floor(minutes));
     const ls = toLocalSolar(s.timeMs, s.lon);

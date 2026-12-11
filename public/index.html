@@ -37,6 +37,11 @@
     </nav>
   </header>
 
+  <nav class="skies" aria-labelledby="skies-title">
+    <h2 id="skies-title">Try these skies</h2>
+    <ul class="skies-list" id="skies-list"></ul>
+  </nav>
+
   <div class="switch" role="group" aria-label="Choose a view">
     <button type="button" class="switch-btn" data-view="globe" aria-pressed="false">From above</button>
     <button type="button" class="switch-btn" data-view="sky" aria-pressed="true">From the ground</button>
@@ -44,7 +49,7 @@
 
   <main class="stage" id="stage">
     <section class="pane" data-pane="globe" aria-labelledby="globe-title">
-      <h2 class="pane-title" id="globe-title">From above <span class="pane-sub">Click the globe to stand somewhere</span></h2>
+      <h2 class="pane-title" id="globe-title">From above <span class="pane-sub">Click the globe to stand somewhere</span><span class="pane-sub">Inside the rings, a satellite at 550 km (solid) or 1,000 km (dashed) is above your horizon.</span></h2>
       <div class="view" id="globe"></div>
     </section>
     <section class="pane" data-pane="sky" aria-labelledby="sky-title">
@@ -59,7 +64,10 @@
       <p class="fo-side fo-stars"><span class="fo-num" id="fo-stars">&nbsp;</span><span class="fo-cap">stars you could see</span></p>
       <p class="fo-ratio" id="fo-ratio">&nbsp;</p>
     </div>
-    <p class="breakdown" id="breakdown">&nbsp;</p>
+    <div class="sky-words">
+      <p class="breakdown" id="breakdown">&nbsp;</p>
+      <p class="sunstate" id="sunstate">&nbsp;</p>
+    </div>
 
     <div class="when" role="group" aria-labelledby="when-title">
       <div class="when-top">
@@ -73,7 +81,7 @@
           <div class="seg seg-small" role="radiogroup" aria-label="Speed" id="speed"></div>
         </div>
       </div>
-      <p class="sunstate" id="sunstate">&nbsp;</p>
+      <p class="moonline" id="moonline"><svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" class="moon-dark"/><path class="moon-lit" id="moon-lit" d=""/></svg><span id="moon-words">&nbsp;</span><span class="moon-key" aria-hidden="true"><i></i>Moon up</span></p>
       <input type="range" id="time-slider" min="0" max="1439" step="1" aria-describedby="clock-note">
       <div class="ticks" aria-hidden="true"><span>12:00</span><span>18:00</span><span>00:00</span><span>06:00</span><span>12:00</span></div>
       <div class="quick" id="quick" role="group" aria-label="Jump to">
@@ -81,9 +89,11 @@
         <button type="button" class="btn btn-quiet" data-jump="after-sunset">An hour after sunset</button>
         <button type="button" class="btn btn-quiet" data-jump="midnight">Midnight</button>
         <button type="button" class="btn btn-quiet" data-jump="before-sunrise">An hour before sunrise</button>
+        <button type="button" class="btn btn-quiet" data-jump="new-moon">Next new Moon</button>
+        <button type="button" class="btn btn-quiet" data-jump="full-moon">Next full Moon</button>
       </div>
       <p class="small muted" id="quick-note" role="status"></p>
-      <p class="small muted" id="clock-note">Local solar time is UTC plus one hour for every 15° of longitude east. It follows the Sun, not the local clocks.</p>
+      <p class="small muted" id="clock-note">Local solar time is UTC plus one hour for every 15° of longitude east. It follows the Sun, not the local clocks. The pale strip along the bottom of the time bar shows when the Moon is up.</p>
     </div>
   </section>
 
@@ -147,12 +157,13 @@
   <h2 id="explain-title">What am I looking at?</h2>
   <p>On the left is the Earth from space with every satellite in the constellations listed here. On the right is the sky as you would see it from the ground at the place and time you choose. Each satellite is in one of three groups: <strong>in orbit today</strong>, <strong>approved</strong> by a regulator but not yet launched, or <strong>filed</strong> with regulators and not approved. The slider moves through them.</p>
   <p>Satellites do not glow. You only see one when it is in sunlight and you are in the dark, which happens for an hour or two after sunset and before sunrise. In the middle of the night satellites in low orbits are in the Earth's shadow and vanish. Higher orbits stay lit for longer, and near midsummer at high latitudes the Sun never gets far enough below the horizon for any of them to go dark.</p>
-  <p>How bright a satellite looks depends on its size, shape, paint and the way it is turned. For satellites flying today there are measurements. For ones not yet built the brightness is an assumption, and you can change it under "How bright?".</p>
-  <p>Approval is permission, not a launch schedule. Licences come with deadlines (Starmind's own run to 2040), and operators can build fewer satellites than they are allowed. The numbers here show what has been allowed and asked for, not a forecast.</p>
+  <p>The Moon matters too. Moonlight brightens the sky and hides fainter stars and satellites, so a full-Moon night shows far fewer of both than a moonless one. Skyview follows the real Moon for the date, place and time you choose.</p>
+  <p>How bright a satellite looks depends on its size, shape, paint and the way it is turned. For satellites flying today there are measurements. For ones not yet built the brightness is an assumption, and you can change it under "How bright?". The largest of these is Starmind: no measurement exists, so it is drawn at standard magnitude 5.0, worked out from the area of its solar arrays compared with today's Starlinks. Another assumption shapes the night sky a great deal: Starmind's sun-synchronous satellites are placed along the line between day and night (a dawn-dusk orbit), because SpaceX describes them as almost always in sunlight. That keeps them lit all night in summer at mid and high latitudes.</p>
+  <p>Approval is permission, not a launch schedule. Licences come with deadlines (Starmind's own run to 2040), and operators can build fewer satellites than they are allowed. China publishes no constellation licences, so Chinese systems count as approved only for the satellites already launched. The numbers here show what has been allowed and asked for, not a forecast.</p>
 </article>
 
 <footer class="foot">
-  <p><a href="./about/">Method and sources</a> <a href="https://github.com/jhammant/skyview">Source code on GitHub</a></p>
+  <p><a href="./about/">Method and sources</a> <a href="https://github.com/jhammant/skyview/blob/main/docs/SOURCES.md">Sources</a> <a href="https://github.com/jhammant/skyview/blob/main/docs/CATALOGUE-NOTES.md">Catalogue notes</a> <a href="https://github.com/jhammant/skyview">Source code on GitHub</a></p>
   <p>Built by Jon Hammant. Satellite numbers as of <time id="as-of"></time>.</p>
 </footer>
 
