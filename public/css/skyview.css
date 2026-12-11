@@ -40,13 +40,14 @@ button, input, select { font: inherit; color: inherit; }
   display: grid;
   height: 100vh; height: 100dvh;
   grid-template-columns: minmax(0, 1fr) var(--dock-w);
-  grid-template-rows: var(--head-h) minmax(0, 1fr) auto;
-  grid-template-areas: "head head" "stage dock" "band dock";
+  grid-template-rows: var(--head-h) auto minmax(0, 1fr) auto;
+  grid-template-areas: "head head" "stage skies" "stage dock" "band dock";
 }
 .masthead { grid-area: head; }
 .stage { grid-area: stage; }
 .band { grid-area: band; }
 .dock { grid-area: dock; }
+.skies { grid-area: skies; }
 .switch { display: none; }
 
 .masthead {
@@ -85,8 +86,14 @@ button, input, select { font: inherit; color: inherit; }
   border-top: 1px solid var(--rule); background: var(--panel);
 }
 .faceoff { grid-area: fo; display: grid; grid-template-columns: auto auto; justify-content: start; column-gap: 40px; }
-.breakdown { grid-area: bd; margin-top: 6px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.sunstate { margin: 2px 0 2px; font-size: 13px; color: var(--muted); }
+.sky-words { grid-area: bd; margin-top: 6px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sunstate { margin-top: 4px; }
+.moonline { display: flex; align-items: center; gap: 7px; margin: 4px 0 2px; font-size: 13px; color: var(--muted); }
+.moon-icon { width: 18px; height: 18px; flex: none; }
+.moon-dark { fill: #1b2540; stroke: #3a4a6e; stroke-width: 1; }
+.moon-lit { fill: #ece8d6; }
+.moon-key { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; white-space: nowrap; }
+.moon-key i { display: inline-block; width: 16px; height: 4px; border-radius: 2px; background: rgb(236 232 214 / .85); }
 .when { grid-area: when; min-width: 0; }
 
 .fo-side { display: flex; flex-direction: column; min-width: 0; }
@@ -153,6 +160,22 @@ input[type="range"]:focus-visible::-moz-range-thumb { background: var(--star); b
 .seg input:checked + span { background: var(--ink); color: var(--night); }
 .seg input:focus-visible + span { outline: 2px solid var(--star); outline-offset: -2px; }
 .seg-small span { padding: 5px 8px; font-size: 12px; }
+
+/* ---------- Try these skies ---------- */
+
+.skies { border-left: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: var(--panel-2); padding: 12px 20px 10px; }
+.skies h2 { font: 400 17px/1.2 var(--serif); margin-bottom: 6px; }
+.skies-list { display: flex; flex-direction: column; }
+.sky-link {
+  display: block; padding: 4px 8px; margin: 0 -8px;
+  border-radius: var(--radius); text-decoration: none; color: var(--ink);
+}
+.sky-link:hover { background: rgb(255 255 255 / .05); }
+.sky-link[aria-current="true"] { background: rgb(242 212 138 / .1); box-shadow: inset 3px 0 0 var(--star); }
+.sky-title { display: block; font-weight: 600; font-size: 14px; text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.sky-link:hover .sky-title { text-decoration-color: var(--star); }
+.sky-n { color: var(--star); font-variant-numeric: tabular-nums; }
+.sky-why { display: block; font-size: 12px; line-height: 1.35; color: var(--muted); }
 
 /* ---------- Dock ---------- */
 
@@ -275,12 +298,18 @@ input[type="range"]:focus-visible::-moz-range-thumb { background: var(--star); b
 @media (max-width: 999px) {
   :root { --peek: 176px; }
   .app { display: flex; flex-direction: column; height: auto; }
+  /* On a phone the first screen is the sky and its numbers; the suggested skies come straight after. */
   .masthead { order: 1; } .switch { order: 2; } .faceoff { order: 3; } .stage { order: 4; }
-  .breakdown { order: 5; } .when { order: 6; } .dock { order: 7; }
+  .skies { order: 5; } .sky-words { order: 6; } .when { order: 7; } .dock { order: 8; }
   body { padding-bottom: calc(var(--peek) + 16px); }
   .masthead { flex-wrap: wrap; gap: 6px 14px; padding: 12px 16px; height: auto; }
   .lede { order: 3; flex-basis: 100%; font-size: 14px; }
   .masthead-links { margin-left: auto; gap: 12px; font-size: 13px; }
+  .skies { border: 0; background: none; padding: 12px 0 4px; }
+  .skies h2 { padding: 0 16px; font-size: 15px; }
+  .skies-list { flex-direction: row; gap: 8px; overflow-x: auto; padding: 2px 16px 4px; scroll-snap-type: x proximity; scrollbar-width: none; }
+  .skies-list li { flex: 0 0 236px; scroll-snap-align: start; }
+  .sky-link { margin: 0; height: 100%; padding: 8px 10px; border: 1px solid var(--rule-strong); background: var(--panel); }
   .switch { display: flex; margin: 0 16px 10px; border: 1px solid var(--rule-strong); border-radius: var(--radius); overflow: hidden; }
   .switch-btn { flex: 1; background: transparent; border: 0; padding: 8px; color: var(--muted); cursor: pointer; }
   .switch-btn[aria-pressed="true"] { background: var(--ink); color: var(--night); }
@@ -292,7 +321,7 @@ input[type="range"]:focus-visible::-moz-range-thumb { background: var(--star); b
   .faceoff { padding: 0 16px 10px; column-gap: 28px; }
   .fo-num { font-size: 34px; }
   .fo-ratio { font-size: 16px; margin-top: 2px; }
-  .breakdown { padding: 10px 16px 0; }
+  .sky-words { padding: 10px 16px 0; }
   .when { padding: 14px 16px; margin: 12px 0 0; border-top: 1px solid var(--rule); background: var(--panel); }
 
   .dock {

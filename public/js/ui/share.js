@@ -1,6 +1,6 @@
 // Keeps the scene in the URL hash and copies a link to it.
 // The hash is rewritten (without adding history entries) shortly after any
-// change; the time in it is refreshed whenever the link is copied.
+// change, at once when the clock is paused, and every few seconds while it runs.
 import { encodeScene, decodeScene } from './hash.js';
 
 export function mountShare({ store }) {
@@ -19,11 +19,16 @@ export function mountShare({ store }) {
     return h;
   };
   store.subscribe((s, p) => {
+    // Pausing fixes the moment: write it now, so the link holds the instant on screen
+    // rather than the time of the last change made while the clock was running.
+    if ('playing' in p && !s.playing) { clearTimeout(timer); write(); return; }
     if ('playing' in p && Object.keys(p).length === 1) return;
     if ('rate' in p && Object.keys(p).length <= 2) return;
     clearTimeout(timer);
     timer = setTimeout(write, 300);
   });
+  // While the clock runs, keep the address bar's time roughly current too.
+  setInterval(() => { if (store.get().playing && !document.hidden) write(); }, 3000);
 
   // Someone edits or pastes a different hash into the address bar.
   addEventListener('hashchange', () => {

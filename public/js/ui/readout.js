@@ -2,14 +2,14 @@
 // stars you could see right now. Counts come from the counts worker about twice
 // a second (or straight away after a change); if a worker cannot start, the same
 // core function runs here instead, less often.
-import { evaluateSky, activeCount } from '../core/orbits.js';
-import { starsAboveHorizon } from '../core/brightness.js';
+import { activeCount } from '../core/orbits.js';
+import { starsAboveHorizon, limitingMag } from '../core/brightness.js';
 import { sunInWords } from './time.js';
 import { fmt, totals } from './format.js';
 
 const FIELDS = ['timeMs', 'lat', 'lon', 'deploy', 'darkLimit', 'enabled', 'magOverride'];
 
-export function mountReadout({ store, fleet }) {
+export function mountReadout({ store, fleet, counter }) {
   const lede = document.getElementById('lede');
   const foSats = document.getElementById('fo-sats');
   const foStars = document.getElementById('fo-stars');
@@ -26,17 +26,7 @@ export function mountReadout({ store, fleet }) {
     + `${b(t.inOrbit)} are in orbit today.${extra > 0 ? ` Another ${b(extra)} have been filed but not approved.` : ''}`;
 
   // ----- counts -----
-  let worker = null, busy = false, dirty = true, seq = 0, lastRun = 0;
-  try {
-    worker = new Worker(new URL('../workers/counts.js', import.meta.url), { type: 'module' });
-    worker.onmessage = (e) => {
-      busy = false;
-      if (e.data.error) { console.warn('Skyview counts:', e.data.error); return; }
-      show(e.data.result);
-      if (dirty) request(true);
-    };
-    worker.onerror = (e) => { e.preventDefault?.(); console.warn('Skyview: counts worker unavailable, counting on the page instead.'); worker = null; busy = false; };
-  } catch { worker = null; }
+  let busy = false, dirty = true;
 
   function snapshot() {
     const s = store.get();
@@ -46,21 +36,17 @@ export function mountReadout({ store, fleet }) {
   }
 
   function request(force) {
-    const now = performance.now();
     if (busy) { dirty = true; return; }
     if (!force && !dirty && !store.get().playing) return;
-    if (!worker && now - lastRun < 900 && !force) return;
-    dirty = false; lastRun = now;
-    if (worker) {
-      busy = true;
-      worker.postMessage({ id: ++seq, state: snapshot() });
-    } else {
-      show(evaluateSky(fleet, snapshot()));
-    }
+    dirty = false; busy = true;
+    const state = snapshot();
+    counter.count(state, { priority: true })
+      .then((r) => show(r, state))
+      .catch((err) => console.warn('Skyview counts:', err.message ?? err))
+      .finally(() => { busy = false; if (dirty) request(true); });
   }
 
-  function show(r) {
-    const s = store.get();
+  function show(r, s) {
     const stars = starsAboveHorizon(r.limitMag);
     foSats.textContent = fmt(r.visible);
     foStars.textContent = fmt(stars);
@@ -69,7 +55,8 @@ export function mountReadout({ store, fleet }) {
     breakdown.textContent = active === 0
       ? 'No satellites are switched on. Turn some on under Constellations.'
       : `${fmt(r.above)} satellites are above your horizon. ${fmt(r.aboveSunlit)} of them are in sunlight, `
-        + `and ${fmt(r.visible)} are bright enough to see with the unaided eye${r.visible > 0 ? ` (brightest magnitude ${r.brightestMag.toFixed(1)})` : ''}.`;
+        + `and ${fmt(r.visible)} are bright enough to see with the unaided eye${r.visible > 0 ? ` (brightest magnitude ${r.brightestMag.toFixed(1)})` : ''}.`
+        + moonlightWords(r, s);
     sunstate.textContent = `${sunInWords(s.lat, s.lon, s.timeMs).text} Faintest star visible overhead: magnitude ${r.limitMag.toFixed(1)}.`;
   }
 
@@ -81,13 +68,23 @@ export function mountReadout({ store, fleet }) {
   renderPlace(store.get());
   store.subscribe((s, p) => {
     if ('lat' in p || 'lon' in p || 'placeName' in p) renderPlace(s);
-    if (FIELDS.some((k) => k in p)) { dirty = true; request(true); }
+    // A pause counts too: the clock has moved on since the last request while it ran.
+    if (FIELDS.some((k) => k in p) || 'playing' in p) { dirty = true; request(true); }
   });
   setInterval(() => request(false), 500);
   // The first numbers are counted here so they appear with the page; the worker
   // (which builds its own fleet first) takes over from the next update.
-  show(evaluateSky(fleet, snapshot()));
+  const first = snapshot();
+  show(counter.now(first), first);
   dirty = false;
+}
+
+/** When moonlight, not twilight or the site's own sky, sets the limit: say so. */
+export function moonlightWords(r, s) {
+  if (!r.moon || !(r.moon.altDeg > 0)) return '';
+  const withoutMoon = limitingMag(r.sunAltDeg, s.darkLimit ?? 6.5);
+  if (r.limitMag > withoutMoon - 0.05) return '';
+  return ` The Moon is hiding stars fainter than magnitude ${r.limitMag.toFixed(1)} (${withoutMoon.toFixed(1)} without it).`;
 }
 
 /** The comparison in words, e.g. "1 satellite for every 6 stars". */

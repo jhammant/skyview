@@ -3,7 +3,6 @@
 import { CATALOGUE, CATALOGUE_AS_OF } from './data/catalogue.js';
 import { buildFleet } from './core/orbits.js';
 import { createStore, startClock } from './core/state.js';
-import { SKY_QUALITY } from './core/brightness.js';
 import { decodeScene } from './ui/hash.js';
 import { toLocalSolar, nightEvents } from './ui/time.js';
 import { PLACES } from './ui/places.js';
@@ -12,6 +11,10 @@ import { mountControls } from './ui/controls.js';
 import { mountWhen } from './ui/when.js';
 import { mountReadout } from './ui/readout.js';
 import { mountShare } from './ui/share.js';
+import { createCounter } from './ui/counter.js';
+import { mountSkies } from './ui/skies.js';
+import { SKY_QUALITY, starsAboveHorizon } from './core/brightness.js';
+import { fmt } from './ui/format.js';
 
 const HOUR = 3600000;
 
@@ -44,12 +47,13 @@ asOf.dateTime = CATALOGUE_AS_OF;
 const fleet = buildFleet(CATALOGUE);
 startClock(store);
 
-const ctx = { store, fleet };
+const ctx = { store, fleet, counter: createCounter(fleet) };
 const layout = mountLayout({ store });
 mountControls(ctx);
 mountWhen(ctx);
 mountReadout(ctx);
 mountShare(ctx);
+mountSkies(ctx, { starsAboveHorizon, fmt });
 
 // ---------- Views ----------
 

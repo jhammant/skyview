@@ -146,3 +146,99 @@ test('the counts worker gives the same numbers as evaluateSky for a fixed scene'
   assert.ok(direct.above > 0);
   delete globalThis.self;
 });
+
+// ---- The Moon ----
+import { nextMoonPhase, jumpToMoonPhase, moonIcon, moonWords, moonUpLayer } from '../public/js/ui/moon.js';
+import { moonInfo } from '../public/js/core/astro.js';
+
+const HOURS = 3600000;
+
+test('next new and full Moon match published dates (Dec 2026, Aug 2026 eclipse)', () => {
+  // Published instants (UTC): new Moon 9 Dec 2026 00:52, full Moon 24 Dec 2026 01:28,
+  // new Moon 12 Aug 2026 17:37 (the total solar eclipse).
+  const newDec = nextMoonPhase(Date.UTC(2026, 11, 1), 0);
+  near((newDec - Date.UTC(2026, 11, 9, 0, 52)) / HOURS, 0, 2, 'new Moon Dec');
+  const fullDec = nextMoonPhase(Date.UTC(2026, 11, 11), 180);
+  near((fullDec - Date.UTC(2026, 11, 24, 1, 28)) / HOURS, 0, 2, 'full Moon Dec');
+  const newAug = nextMoonPhase(Date.UTC(2026, 7, 1), 0);
+  near((newAug - Date.UTC(2026, 7, 12, 17, 37)) / HOURS, 0, 2, 'new Moon Aug');
+  // "Next" means strictly after: starting just past full Moon finds the following one, about a month on.
+  const after = nextMoonPhase(fullDec + 2 * HOURS, 180);
+  near((after - fullDec) / (24 * HOURS), 29.5, 1.2, 'one lunation later');
+});
+
+test('jumping to a Moon phase keeps the time of night and changes the date', () => {
+  const lon = -0.1276;
+  const start = fromNight('2026-12-11', 7 * 60, lon); // 19:00 local solar time, night of 11 Dec
+  const j = jumpToMoonPhase(start, lon, 180);
+  assert.equal(nightOf(j.timeMs, lon).minutes, 7 * 60);
+  assert.equal(nightOf(j.timeMs, lon).night, '2026-12-23'); // full Moon 01:28 UTC on the 24th is in the night of the 23rd
+  assert.ok(moonInfo(51.5, lon, j.timeMs).illuminated > 0.97);
+  // From the full-Moon night itself, the next jump goes about a month on.
+  const again = jumpToMoonPhase(j.timeMs, lon, 180);
+  assert.ok(nightOf(again.timeMs, lon).night > '2027-01-15');
+});
+
+test('Moon icon: lit side, crescent and gibbous shapes, mirrored for the south', () => {
+  assert.equal(moonIcon(0, true, false).d, '');
+  assert.match(moonIcon(1, true, false).d, /A10\.000 10 0 0 1/); // full: the terminator is the far edge
+  assert.match(moonIcon(0.5, true, false).d, /A0\.000 10 0 0 0/); // quarter: a straight terminator
+  assert.match(moonIcon(0.25, true, false).d, /A5\.000 10 0 0 0/); // crescent bulges towards the lit side
+  assert.match(moonIcon(0.75, true, false).d, /A5\.000 10 0 0 1/); // gibbous bulges into the dark side
+  assert.equal(moonIcon(0.5, true, false).mirror, false);
+  assert.equal(moonIcon(0.5, false, false).mirror, true);
+  assert.equal(moonIcon(0.5, true, true).mirror, true);
+  assert.equal(moonIcon(0.5, false, true).mirror, false);
+});
+
+test('Moon words and the Moon-up layer for the time slider', () => {
+  const full = moonInfo(51.5072, -0.1276, Date.UTC(2026, 11, 24, 0, 0));
+  assert.match(moonWords(full), /^Full Moon, (9[89]|100)% lit, \d+° above the horizon$/);
+  assert.match(moonWords({ ...full, altDeg: -5 }), /below the horizon$/);
+  assert.match(moonUpLayer(51.5072, -0.1276, '2026-12-23'), /^linear-gradient\(90deg, /);
+});
+
+// ---- Try these skies, and the moonlight sentence ----
+import { buildSkies } from '../public/js/ui/skies.js';
+import { moonlightWords } from '../public/js/ui/readout.js';
+import { limitingMag } from '../public/js/core/brightness.js';
+
+test('"Try these skies" scenes are real, whole-second, round-trip through links and keep their reasons true', () => {
+  const now = Date.UTC(2026, 11, 11, 12, 0);
+  const skies = buildSkies(now);
+  const ids = skies.map((s) => s.id);
+  assert.deepEqual(ids, ['equator-dusk', 'midsummer', 'tropic-midnight', 'full-moon', 'today-dark']);
+  for (const s of skies) {
+    assert.equal(s.state.timeMs % 1000, 0, s.id);
+    const back = decodeScene(s.hash);
+    assert.equal(back.timeMs, s.state.timeMs, s.id);
+    assert.equal(back.deploy, s.state.deploy, s.id);
+    assert.equal(back.darkLimit, s.state.darkLimit, s.id);
+  }
+  const by = Object.fromEntries(skies.map((s) => [s.id, s]));
+  // An hour after sunset at the equator: the Sun is about 15° down.
+  near(sunAltitudeDeg(by['equator-dusk'].state.lat, by['equator-dusk'].state.lon, by['equator-dusk'].state.timeMs), -15, 2);
+  // Midsummer midnight in London never reaches astronomical darkness, and the reason quotes the real depth.
+  const m = by.midsummer.state;
+  const alt = sunAltitudeDeg(m.lat, m.lon, m.timeMs);
+  assert.ok(alt > -18 && alt < -10, String(alt));
+  assert.match(by.midsummer.reason, new RegExp(`only ${Math.round(-alt)}° down`));
+  assert.equal(new Date(m.timeMs).getUTCMonth(), 5);
+  // The full-Moon scene really has a full Moon up.
+  const f = by['full-moon'].state;
+  const moon = moonInfo(f.lat, f.lon, f.timeMs);
+  assert.ok(moon.illuminated > 0.97 && moon.altDeg > 0, JSON.stringify(moon.name));
+  // Today's sky: in orbit only, darkest preset.
+  assert.equal(by['today-dark'].state.deploy, 0);
+});
+
+test('the count sentence names the Moon only when moonlight sets the limit', () => {
+  const full = { altDeg: 60, phaseAngleDeg: 0 };
+  const sunAltDeg = -40;
+  const r = { moon: full, sunAltDeg, limitMag: limitingMag(sunAltDeg, 6, full) };
+  assert.match(moonlightWords(r, { darkLimit: 6 }), /^ The Moon is hiding stars fainter than magnitude \d\.\d \(6\.0 without it\)\.$/);
+  assert.equal(moonlightWords({ ...r, moon: { altDeg: -5, phaseAngleDeg: 0 }, limitMag: 6 }, { darkLimit: 6 }), '');
+  // In a city the sky glow already hides more than a thin crescent's light does.
+  const thin = { altDeg: 10, phaseAngleDeg: 150 };
+  assert.equal(moonlightWords({ moon: thin, sunAltDeg, limitMag: limitingMag(sunAltDeg, 4, thin) }, { darkLimit: 4 }), '');
+});

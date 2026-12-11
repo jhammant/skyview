@@ -20,11 +20,20 @@ has been licensed and asked for, and leaves the judgement to you.
 It is a static site with no build step and no dependencies to install.
 
 ```bash
-npm run serve   # serves public/ at http://localhost:8765
+npm run serve   # serves public/ at http://localhost:4170
 npm test        # node's built-in test runner, no packages needed
 ```
 
 Any static file server pointed at `public/` works. The views need a browser with WebGL2.
+
+There is also an end-to-end check that drives the real page in a headless Chromium (no window opens; it uses the
+`chrome-headless-shell` that Playwright installs). With the site served on port 4170:
+
+```bash
+node tools/cdp.mjs "$PWD/tools/e2e.mjs"
+# or against another address:
+SKYVIEW_URL=http://127.0.0.1:4173/ node tools/cdp.mjs "$PWD/tools/e2e.mjs"
+```
 
 ## How it works
 
@@ -38,8 +47,10 @@ Any static file server pointed at `public/` works. The views need a browser with
 - **Brightness.** Each constellation has a standard magnitude (brightness at 1,000 km, half lit). Apparent magnitude
   follows distance, the phase angle (diffuse-sphere model) and atmospheric extinction. For satellites not yet built
   the standard magnitude is an assumption you can change on the page.
+- **The Moon.** Its position and phase come from the Astronomical Almanac's low-precision series (about 0.3°), with
+  parallax. Moonlight brightens the sky following Krisciunas & Schaefer (1991), evaluated overhead.
 - **What the eye can see.** A twilight curve gives the faintest visible star as the Sun sets, capped by how dark the
-  site is. Star counts come from the Yale Bright Star Catalogue.
+  site is and lowered by moonlight. Star counts come from the Yale Bright Star Catalogue.
 - **Counting.** A Web Worker runs the same maths on the CPU over every active satellite about twice a second.
 
 The method page (`public/about/`, live at <https://skyview.hammantlabs.com/about/>) explains each step in more detail
@@ -58,7 +69,8 @@ public/
   js/workers/counts.js            counts what is overhead off the main thread
 ```
 
-The scene lives in the URL hash, so a copied link opens the same place, time, satellites and settings.
+The scene lives in the URL hash, so a copied link opens the same place, time, satellites and settings. The "Try these skies" links at the top of the page are built the same way, with their instants found by the
+sunset and Moon finders rather than typed in.
 
 ## Where the numbers come from
 
@@ -73,13 +85,18 @@ welcome as issues.
 - Orbits are circular and the Earth is a sphere. No launches in progress, orbit raising or de-orbiting.
 - Brightness uses a smooth-sphere model. Real satellites flare and glint and vary with how they are turned; those
   effects are not modelled.
-- No Moon, weather, haze or light-pollution gradient towards the horizon. Every night is clear and moonless.
+- Moonlight is worked out for the sky overhead; glare close to the Moon is not modelled.
+- No weather, haze or light-pollution gradient towards the horizon. Every night is clear.
+- Some catalogue values are assumptions, chiefly Starmind's brightness and the local time of its sun-synchronous
+  shells. They are listed in [`docs/CATALOGUE-NOTES.md`](docs/CATALOGUE-NOTES.md) and on the method page.
 - "Visible" means to the unaided eye. Telescopes and cameras, which see far fainter satellites, are not modelled
   beyond the long-exposure drawing mode.
 - Times are local solar time (UTC plus longitude / 15 hours), not the civil time zone.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). three.js is MIT licensed.
+MIT. See [LICENSE](LICENSE). three.js (r187) is MIT licensed. Earth imagery is NASA Blue Marble Next Generation
+(December 2004) and NASA Black Marble 2016, both public domain. Stars are from the Yale Bright Star Catalogue,
+5th edition (Hoffleit & Warren 1991).
 
 Built by Jon Hammant.
