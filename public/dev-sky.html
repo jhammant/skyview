@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyview: ground view (dev)</title>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<style>html,body{margin:0;height:100%;background:#05070c;color:#dfe6f3;font:14px system-ui}#sky{position:fixed;inset:0}</style>
+</head>
+<body>
+<!-- Dev page: the ground view alone, full window.
+  ?deploy=1&lat=51.5&lon=-0.13&t=2026-12-21T00:00:00Z&mode=eye|all|exposure&dark=6.8
+  &proj=look|all&az=180&alt=25&fov=90&paused=1&rate=60&census=1&ctxtest=1 -->
+<div id="sky"></div>
+<script type="module">
+import { CATALOGUE } from './js/data/catalogue.js';
+import { buildFleet } from './js/core/orbits.js';
+import { createStore, startClock } from './js/core/state.js';
+import { createSkyView } from './js/views/sky.js';
+
+const q = new URLSearchParams(location.search);
+const num = (k) => (q.has(k) && q.get(k) !== '' ? Number(q.get(k)) : undefined);
+const patch = {};
+if (q.has('t')) patch.timeMs = Date.parse(q.get('t'));
+for (const [k, key] of [['deploy', 'deploy'], ['lat', 'lat'], ['lon', 'lon'], ['dark', 'darkLimit'], ['rate', 'rate']]) {
+  if (num(k) !== undefined) patch[key] = num(k);
+}
+if (q.has('mode')) patch.skyMode = q.get('mode');
+if (q.has('place')) patch.placeName = q.get('place');
+patch.playing = q.get('paused') !== '1';
+const store = createStore(patch);
+const fleet = buildFleet(CATALOGUE);
+startClock(store);
+const view = { proj: q.get('proj') === 'all' ? 'all' : 'look', az: num('az'), alt: num('alt'), fov: num('fov') };
+const sky = createSkyView(document.getElementById('sky'), { store, fleet, view, census: q.get('census') === '1', hideStars: q.get('nostars') === '1' });
+addEventListener('resize', () => sky.resize());
+window.__sky = { store, fleet, sky };
+
+// The headless screenshot helper does not show console output, so dev readings go on the page.
+const dbg = document.createElement('pre');
+dbg.style.cssText = 'position:fixed;right:8px;bottom:8px;margin:0;padding:6px 8px;background:rgba(0,0,0,.75);color:#9fe0a0;font:11px ui-monospace,monospace;z-index:9;white-space:pre-wrap;max-width:60%';
+const log = [];
+let censusLine = '';
+const redraw = () => { dbg.textContent = [censusLine, ...log].filter(Boolean).join('\n'); };
+const say = (line) => { log.push(line); redraw(); };
+if (q.get('census') === '1' || q.get('ctxtest') === '1') document.body.appendChild(dbg);
+if (q.get('census') === '1') {
+  const show = () => {
+    const c = window.__skyCensus;
+    if (c) censusLine = `GPU census: above ${c.above}, sunlit ${c.aboveSunlit}, visible ${c.visible} (limit ${c.limitMag.toFixed(2)}, Sun ${c.sunAltDeg.toFixed(1)}°, ${c.exact ? 'exact' : 'half-float'})`;
+    redraw();
+  };
+  setInterval(show, 500);
+}
+addEventListener('error', (e) => { document.body.appendChild(dbg); say('ERROR ' + e.message); });
+
+if (q.get('inputtest') === '1') {
+  // Synthetic input: drag, wheel, keys and the projection buttons; prints the view after each.
+  document.body.appendChild(dbg);
+  const c = document.querySelector('canvas.skv-gl');
+  const v = sky.debug.view;
+  const show = (what) => say(`${what}: proj ${v.proj} az ${v.az.toFixed(1)} alt ${v.alt.toFixed(1)} fov ${v.fov.toFixed(1)}`);
+  const ev = (type, x, y, id = 1) => c.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, bubbles: true }));
+  setTimeout(() => {
+    show('start');
+    ev('pointerdown', 800, 450); ev('pointermove', 900, 400); ev('pointerup', 900, 400);
+    show('drag right 100, up 50');
+    c.dispatchEvent(new WheelEvent('wheel', { deltaY: 300, bubbles: true, cancelable: true }));
+    show('wheel out');
+    ev('pointerdown', 700, 450, 2); ev('pointerdown', 900, 450, 3); ev('pointermove', 600, 450, 2); ev('pointerup', 600, 450, 2); ev('pointerup', 900, 450, 3);
+    show('pinch apart');
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    show('ArrowLeft');
+    document.querySelectorAll('.skv-proj button')[1].click();
+    show('Whole sky button');
+    document.querySelectorAll('.skv-proj button')[0].click();
+    show('Look around button');
+  }, 1000);
+}
+if (q.get('ctxtest') === '1') {
+  const gl = sky.debug.renderer.getContext();
+  const ext = gl.getExtension('WEBGL_lose_context');
+  setTimeout(() => { say('context: losing'); ext.loseContext(); }, 1500);
+  setTimeout(() => { say('context: lost = ' + gl.isContextLost() + ', restoring'); ext.restoreContext(); }, 2200);
+  setTimeout(() => say('context: lost = ' + gl.isContextLost() + ', census after restore ' + JSON.stringify(sky.debug.census())), 3500);
+}
+</script>
+</body>
+</html>
