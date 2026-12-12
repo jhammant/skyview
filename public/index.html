@@ -32,24 +32,24 @@
     <h1 class="wordmark"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mark"></use></svg>Skyview</h1>
     <p class="lede" id="lede">Working out how many satellites regulators have approved.</p>
     <nav class="masthead-links" aria-label="Page">
-      <a href="#explain">What am I looking at?</a>
+      <a href="#explain"><span class="wide-only">What am I looking at?</span><span class="narrow-only">What is this?</span></a>
       <button type="button" class="btn btn-quiet" id="copy-link">Copy link</button>
     </nav>
   </header>
 
-  <nav class="skies" aria-labelledby="skies-title">
+  <nav class="skies" aria-labelledby="skies-title" data-panel="skies">
     <h2 id="skies-title">Try these skies</h2>
     <ul class="skies-list" id="skies-list"></ul>
   </nav>
 
-  <div class="switch" role="group" aria-label="Choose a view">
-    <button type="button" class="switch-btn" data-view="globe" aria-pressed="false">From above</button>
-    <button type="button" class="switch-btn" data-view="sky" aria-pressed="true">From the ground</button>
-  </div>
-
   <main class="stage" id="stage">
+    <div class="switch" role="group" aria-label="Choose a view">
+      <button type="button" class="switch-btn" data-view="globe" aria-pressed="false">From above</button>
+      <button type="button" class="switch-btn" data-view="sky" aria-pressed="true">From the ground</button>
+    </div>
+    <p class="stage-note" id="stage-note" aria-hidden="true"><b id="note-place">&nbsp;</b><span id="note-when">&nbsp;</span></p>
     <section class="pane" data-pane="globe" aria-labelledby="globe-title">
-      <h2 class="pane-title" id="globe-title">From above <span class="pane-sub">Click the globe to stand somewhere</span><span class="pane-sub">Inside the rings, a satellite at 550 km (solid) or 1,000 km (dashed) is above your horizon.</span></h2>
+      <h2 class="pane-title" id="globe-title">From above <span class="pane-sub" id="globe-hint">Click the globe to stand somewhere</span><span class="pane-sub">Inside the rings, a satellite at 550 km (solid) or 1,000 km (dashed) is above your horizon.</span></h2>
       <div class="view" id="globe"></div>
     </section>
     <section class="pane" data-pane="sky" aria-labelledby="sky-title">
@@ -60,16 +60,17 @@
 
   <section class="band" aria-label="What you could see, and when">
     <div class="faceoff" aria-live="polite" aria-atomic="true">
-      <p class="fo-side fo-sats"><span class="fo-num" id="fo-sats">&nbsp;</span><span class="fo-cap">satellites you could see</span></p>
-      <p class="fo-side fo-stars"><span class="fo-num" id="fo-stars">&nbsp;</span><span class="fo-cap">stars you could see</span></p>
+      <p class="fo-side fo-above"><span class="fo-num" id="fo-above">&nbsp;</span><span class="fo-cap"><span class="wide-only">satellites above your horizon</span><span class="narrow-only">satellites overhead</span></span></p>
+      <p class="fo-side fo-sats"><span class="fo-num" id="fo-sats">&nbsp;</span><span class="fo-cap"><span class="wide-only">satellites you could see</span><span class="narrow-only">satellites visible</span></span></p>
+      <p class="fo-side fo-stars"><span class="fo-num" id="fo-stars">&nbsp;</span><span class="fo-cap"><span class="wide-only">stars you could see</span><span class="narrow-only">stars visible</span></span></p>
       <p class="fo-ratio" id="fo-ratio">&nbsp;</p>
     </div>
-    <div class="sky-words">
+    <div class="sky-words" data-panel="sats">
       <p class="breakdown" id="breakdown">&nbsp;</p>
       <p class="sunstate" id="sunstate">&nbsp;</p>
     </div>
 
-    <div class="when" role="group" aria-labelledby="when-title">
+    <div class="when" role="group" aria-labelledby="when-title" data-panel="when">
       <div class="when-top">
         <h2 class="when-title" id="when-title">When?</h2>
         <label class="field field-date"><span>Night of</span><input type="date" id="night-date" required></label>
@@ -87,6 +88,7 @@
       <div class="quick" id="quick" role="group" aria-label="Jump to">
         <button type="button" class="btn btn-quiet" data-jump="now">Now</button>
         <button type="button" class="btn btn-quiet" data-jump="after-sunset">An hour after sunset</button>
+        <button type="button" class="btn btn-quiet" data-jump="nightfall">Nightfall</button>
         <button type="button" class="btn btn-quiet" data-jump="midnight">Midnight</button>
         <button type="button" class="btn btn-quiet" data-jump="before-sunrise">An hour before sunrise</button>
         <button type="button" class="btn btn-quiet" data-jump="new-moon">Next new Moon</button>
@@ -98,13 +100,22 @@
   </section>
 
   <aside class="dock" id="dock" aria-label="Controls" tabindex="-1">
-    <button type="button" class="sheet-handle" id="sheet-handle" aria-expanded="false" aria-controls="dock-body">
-      <span class="sheet-grip" aria-hidden="true"></span><span id="sheet-label">More controls</span>
-    </button>
+    <div class="sheet-head">
+      <button type="button" class="sheet-handle" id="sheet-handle" aria-expanded="false" aria-controls="dock">
+        <span class="sheet-grip" aria-hidden="true"></span><span class="visually-hidden" id="sheet-label">Make the controls taller</span>
+      </button>
+      <div class="tabs" id="tabs" role="group" aria-label="Controls">
+        <button type="button" class="tab" data-tab="sats" aria-pressed="true">Satellites</button>
+        <button type="button" class="tab" data-tab="when" aria-pressed="false">When</button>
+        <button type="button" class="tab" data-tab="where" aria-pressed="false">Where</button>
+        <button type="button" class="tab" data-tab="display" aria-pressed="false">Display</button>
+        <button type="button" class="tab" data-tab="skies" aria-pressed="false">Examples</button>
+      </div>
+    </div>
 
-    <section class="block block-howmany" aria-labelledby="howmany-title">
+    <section class="block block-howmany" aria-labelledby="howmany-title" data-panel="sats">
       <h2 id="howmany-title">How many satellites?</h2>
-      <p class="shown"><span class="shown-num" id="shown-num">&nbsp;</span> <span class="shown-cap">satellites shown</span></p>
+      <p class="shown"><span class="shown-num" id="shown-num">&nbsp;</span> <span class="shown-cap"><span class="wide-only">satellites </span>shown</span><button type="button" class="btn btn-quiet more-btn" id="more-sats">Constellations</button></p>
       <p class="stage-words" id="stage-words">&nbsp;</p>
       <div class="deploy">
         <label for="deploy" class="visually-hidden">Which satellites to show, from today's to everything filed</label>
@@ -114,7 +125,7 @@
     </section>
 
     <div id="dock-body" class="dock-body">
-      <section class="block" aria-labelledby="cons-title">
+      <section class="block" aria-labelledby="cons-title" data-panel="sats">
         <div class="block-head">
           <h2 id="cons-title">Constellations</h2>
           <div class="chips" id="cons-quick" role="group" aria-label="Show constellations"></div>
@@ -122,7 +133,7 @@
         <ul class="cons" id="cons"></ul>
       </section>
 
-      <section class="block" aria-labelledby="where-title">
+      <section class="block block-where" aria-labelledby="where-title" data-panel="where">
         <h2 id="where-title">Where are you?</h2>
         <div class="chips places" id="places" role="group" aria-label="Places"></div>
         <p class="small muted" id="place-why">&nbsp;</p>
@@ -139,12 +150,12 @@
         </fieldset>
       </section>
 
-      <section class="block" aria-labelledby="mode-title">
+      <section class="block block-mode" aria-labelledby="mode-title" data-panel="display">
         <h2 id="mode-title">What to draw in the sky</h2>
         <div class="modes" id="modes" role="radiogroup" aria-labelledby="mode-title"></div>
       </section>
 
-      <section class="block" aria-labelledby="bright-title">
+      <section class="block" aria-labelledby="bright-title" data-panel="display">
         <h2 id="bright-title">How bright?</h2>
         <p class="small muted">Nobody has measured satellites that have not been built. These sliders set the brightness assumed for them. Lower numbers are brighter.</p>
         <div id="bright"></div>
@@ -155,7 +166,7 @@
 
 <article class="explain" id="explain" aria-labelledby="explain-title">
   <h2 id="explain-title">What am I looking at?</h2>
-  <p>On the left is the Earth from space with every satellite in the constellations listed here. On the right is the sky as you would see it from the ground at the place and time you choose. Each satellite is in one of three groups: <strong>in orbit today</strong>, <strong>approved</strong> by a regulator but not yet launched, or <strong>filed</strong> with regulators and not approved. The slider moves through them.</p>
+  <p>There are two views. <strong>From above</strong> is the Earth from space with every satellite in the constellations listed here. <strong>From the ground</strong> is the sky as you would see it at the place and time you choose. Each satellite is in one of three groups: <strong>in orbit today</strong>, <strong>approved</strong> by a regulator but not yet launched, or <strong>filed</strong> with regulators and not approved. The slider moves through them.</p>
   <p>Satellites do not glow. You only see one when it is in sunlight and you are in the dark, which happens for an hour or two after sunset and before sunrise. In the middle of the night satellites in low orbits are in the Earth's shadow and vanish. Higher orbits stay lit for longer, and near midsummer at high latitudes the Sun never gets far enough below the horizon for any of them to go dark.</p>
   <p>The Moon matters too. Moonlight brightens the sky and hides fainter stars and satellites, so a full-Moon night shows far fewer of both than a moonless one. Skyview follows the real Moon for the date, place and time you choose.</p>
   <p>How bright a satellite looks depends on its size, shape, paint and the way it is turned. For satellites flying today there are measurements. For ones not yet built the brightness is an assumption, and you can change it under "How bright?". The largest of these is Starmind: no measurement exists, so it is drawn at standard magnitude 5.0, worked out from the area of its solar arrays compared with today's Starlinks. Another assumption shapes the night sky a great deal: Starmind's sun-synchronous satellites are placed along the line between day and night (a dawn-dusk orbit), because SpaceX describes them as almost always in sunlight. That keeps them lit all night in summer at mid and high latitudes.</p>

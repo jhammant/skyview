@@ -60,15 +60,36 @@ export function fromNight(night, minutes, lon) {
   return fromLocalSolar(night, 12 + minutes / 60, lon);
 }
 
-function refine(lat, lon, t0, t1, alt0) {
-  // Bisection to under a minute on a bracketed crossing of SUNSET_ALT.
+function refine(lat, lon, t0, t1, alt0, level = SUNSET_ALT) {
+  // Bisection to under a minute on a bracketed crossing of `level`.
   let a = t0, b = t1;
   while (b - a > 30000) {
     const m = (a + b) / 2;
-    const above = sunAltitudeDeg(lat, lon, m) >= SUNSET_ALT;
-    if (above === alt0 >= SUNSET_ALT) a = m; else b = m;
+    const above = sunAltitudeDeg(lat, lon, m) >= level;
+    if (above === alt0 >= level) a = m; else b = m;
   }
   return Math.round((a + b) / 2);
+}
+
+/** Sun altitude at which the sky is fully dark (the end of astronomical twilight). */
+export const DARK_ALT = -18;
+
+/**
+ * Nightfall: the first moment on the night of `night` when the Sun is 18° below the
+ * horizon and the sky is as dark as it gets. Null where it never gets that dark
+ * (high-latitude summers) or the night starts already dark (polar night).
+ */
+export function nightfall(lat, lon, night) {
+  const start = fromNight(night, 0, lon);
+  const step = 10 * 60000;
+  let prevT = start, prevAlt = sunAltitudeDeg(lat, lon, start);
+  for (let i = 1; i <= DAY / step; i++) {
+    const t = start + i * step;
+    const alt = sunAltitudeDeg(lat, lon, t);
+    if (prevAlt >= DARK_ALT && alt < DARK_ALT) return refine(lat, lon, prevT, t, prevAlt, DARK_ALT);
+    prevT = t; prevAlt = alt;
+  }
+  return null;
 }
 
 /**

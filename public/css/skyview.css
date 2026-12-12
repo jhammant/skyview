@@ -48,7 +48,7 @@ button, input, select { font: inherit; color: inherit; }
 .band { grid-area: band; }
 .dock { grid-area: dock; }
 .skies { grid-area: skies; }
-.switch { display: none; }
+.switch, .stage-note, .sheet-head, .narrow-only, .more-btn { display: none; }
 
 .masthead {
   display: flex; align-items: center; gap: 24px;
@@ -85,7 +85,7 @@ button, input, select { font: inherit; color: inherit; }
   column-gap: 28px; padding: 14px 20px 14px;
   border-top: 1px solid var(--rule); background: var(--panel);
 }
-.faceoff { grid-area: fo; display: grid; grid-template-columns: auto auto; justify-content: start; column-gap: 40px; }
+.faceoff { grid-area: fo; display: grid; grid-template-columns: auto auto auto; justify-content: start; column-gap: 32px; }
 .sky-words { grid-area: bd; margin-top: 6px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sunstate { margin-top: 4px; }
 .moonline { display: flex; align-items: center; gap: 7px; margin: 4px 0 2px; font-size: 13px; color: var(--muted); }
@@ -100,9 +100,10 @@ button, input, select { font: inherit; color: inherit; }
 .fo-num {
   font: 400 52px/0.95 var(--serif); font-variant-numeric: lining-nums tabular-nums; letter-spacing: -0.01em;
 }
+.fo-above .fo-num { color: #9db3de; }
 .fo-sats .fo-num { color: var(--sat); }
 .fo-stars .fo-num { color: var(--star); }
-.fo-cap { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.fo-cap { font-size: 13px; line-height: 1.3; color: var(--muted); margin-top: 4px; max-width: 16ch; text-wrap: balance; }
 .fo-ratio { grid-column: 1 / -1; margin-top: 8px; font: italic 19px/1.3 var(--serif); color: var(--ink); }
 .when-title { font: 400 17px/1.2 var(--serif); }
 .when-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 2px; }
@@ -184,7 +185,6 @@ input[type="range"]:focus-visible::-moz-range-thumb { background: var(--star); b
   scrollbar-color: var(--rule-strong) transparent;
 }
 .dock:focus { outline: none; }
-.sheet-handle { display: none; }
 .block { padding: 16px 20px 18px; border-bottom: 1px solid var(--rule); }
 .block h2 { font: 400 19px/1.2 var(--serif); margin-bottom: 10px; }
 .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -293,69 +293,224 @@ input[type="range"]:focus-visible::-moz-range-thumb { background: var(--star); b
   .band { padding-top: 10px; padding-bottom: 10px; }
 }
 
-/* ---------- Phones and tablets: one view at a time, controls in a bottom sheet ---------- */
+/* ---------- Phones and tablets: one app screen ----------
+   The picture fills the space between the numbers and a sheet of controls.
+   The sheet has a tab for each question (how many, when, where, what to draw,
+   examples), so the picture stays in sight while you change the answer. */
 
 @media (max-width: 999px) {
-  :root { --peek: 176px; }
-  .app { display: flex; flex-direction: column; height: auto; }
-  /* On a phone the first screen is the sky and its numbers; the suggested skies come straight after. */
-  .masthead { order: 1; } .switch { order: 2; } .faceoff { order: 3; } .stage { order: 4; }
-  .skies { order: 5; } .sky-words { order: 6; } .when { order: 7; } .dock { order: 8; }
-  body { padding-bottom: calc(var(--peek) + 16px); }
-  .masthead { flex-wrap: wrap; gap: 6px 14px; padding: 12px 16px; height: auto; }
-  .lede { order: 3; flex-basis: 100%; font-size: 14px; }
+  :root { --sheet: min(284px, 44svh); }
+  .app { display: flex; flex-direction: column; height: 100vh; height: 100svh; }
+  .masthead { order: 1; } .faceoff { order: 2; } .stage { order: 3; } .dock { order: 4; }
+  .band { display: contents; }
+
+  .masthead { flex: none; flex-wrap: wrap; gap: 0 12px; padding: 6px 14px 7px; height: auto; border-bottom: 0; }
+  .wordmark { font-size: 20px; gap: 7px; }
+  .mark { width: 22px; height: 22px; }
   .masthead-links { margin-left: auto; gap: 12px; font-size: 13px; }
-  .skies { border: 0; background: none; padding: 12px 0 4px; }
-  .skies h2 { padding: 0 16px; font-size: 15px; }
-  .skies-list { flex-direction: row; gap: 8px; overflow-x: auto; padding: 2px 16px 4px; scroll-snap-type: x proximity; scrollbar-width: none; }
-  .skies-list li { flex: 0 0 236px; scroll-snap-align: start; }
-  .sky-link { margin: 0; height: 100%; padding: 8px 10px; border: 1px solid var(--rule-strong); background: var(--panel); }
-  .switch { display: flex; margin: 0 16px 10px; border: 1px solid var(--rule-strong); border-radius: var(--radius); overflow: hidden; }
-  .switch-btn { flex: 1; background: transparent; border: 0; padding: 8px; color: var(--muted); cursor: pointer; }
-  .switch-btn[aria-pressed="true"] { background: var(--ink); color: var(--night); }
-  .stage { display: block; height: 46vh; height: 46svh; min-height: 280px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .masthead-links a { padding: 9px 0; }
+  .masthead-links .btn { padding: 10px 10px; font-size: 13px; }
+  .lede { order: 3; flex-basis: 100%; font-size: 14px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wide-only { display: none; }
+  .narrow-only { display: inline; }
+
+  .faceoff {
+    flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; justify-content: stretch;
+    padding: 7px 14px 8px; border-top: 1px solid var(--rule);
+  }
+  .fo-num { font-size: 27px; line-height: 1; }
+  .fo-cap { font-size: 12px; line-height: 1.25; margin-top: 3px; max-width: none; white-space: nowrap; }
+  .fo-ratio { display: none; }
+
+  .stage { position: relative; display: block; flex: 1 1 0; min-height: 150px; border-top: 1px solid var(--rule); }
   .pane { height: 100%; }
   .pane + .pane { border-left: 0; }
   .pane[hidden] { display: none; }
-  .band { display: contents; }
-  .faceoff { padding: 0 16px 10px; column-gap: 28px; }
-  .fo-num { font-size: 34px; }
-  .fo-ratio { font-size: 16px; margin-top: 2px; }
-  .sky-words { padding: 10px 16px 0; }
-  .when { padding: 14px 16px; margin: 12px 0 0; border-top: 1px solid var(--rule); background: var(--panel); }
+  /* The switch names the view, so the pane titles are for screen readers only here. */
+  .pane-title { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .switch {
+    display: flex; position: absolute; z-index: 3; left: 10px; top: 10px; overflow: hidden;
+    border: 1px solid rgb(255 255 255 / .22); border-radius: 8px; background: rgb(6 9 16 / .78);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  }
+  .switch-btn { background: transparent; border: 0; min-height: 38px; padding: 0 11px; color: #b9c4d8; font-size: 13px; line-height: 1; cursor: pointer; }
+  .switch-btn[aria-pressed="true"] { background: var(--ink); color: var(--night); }
+  .stage-note {
+    display: flex; flex-direction: column; align-items: flex-end; position: absolute; z-index: 3; right: 12px; top: 11px;
+    max-width: calc(100% - 252px); font-size: 12px; line-height: 1.35; color: #c3cee2; text-align: right;
+    text-shadow: 0 1px 3px #000, 0 0 8px #000; pointer-events: none; font-variant-numeric: tabular-nums;
+  }
+  .stage-note b, .stage-note span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stage-note b { color: var(--ink); font-weight: 600; }
+  .stage[data-showing="globe"]::after {
+    content: "Tap the globe to move"; position: absolute; z-index: 2; left: 12px; bottom: 14px; pointer-events: none;
+    max-width: calc(100% - 215px); font-size: 11.5px; color: #a3b2cc; text-shadow: 0 1px 3px #000, 0 0 8px #000;
+  }
+  /* The views' own buttons sit bottom right, big enough for a thumb. */
+  .stage .skv-proj { top: 54px; right: 10px; }
+  .stage .skv-proj button { padding: 11px 11px; }
+  .stage .skyg-ui button { padding: 12px 12px; }
+  /* Of the sky's read-out, keep only the lines that explain the picture: the rest is in the sheet. */
+  .stage .skv-read { left: 10px; top: 53px; bottom: auto; max-width: calc(100% - 200px); padding: 0; background: none; }
+  .stage .skv-read .skv-main, .stage .skv-read .skv-note > .skv-n-glare, .stage .skv-read .skv-note > .skv-n-limit, .stage .skv-read .skv-note > .skv-n-facing { display: none; }
+  .stage .skv-read .skv-note > span { display: block; width: fit-content; margin-top: 3px; padding: 3px 7px; border-radius: 6px; background: rgb(6 9 16 / .72); color: #b6c2d8; }
 
+  /* ----- the sheet ----- */
   .dock {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; max-height: var(--peek); overflow: hidden;
-    border: 1px solid var(--rule-strong); border-bottom: 0; border-radius: 14px 14px 0 0;
-    box-shadow: 0 -8px 30px rgb(0 0 0 / .5); transition: max-height .25s ease;
-    padding-bottom: env(safe-area-inset-bottom);
+    display: flex; flex-direction: column; flex: none; max-height: var(--sheet); overflow-y: auto;
+    border: 0; border-top: 1px solid var(--rule-strong); padding-bottom: env(safe-area-inset-bottom);
   }
-  .dock.open { max-height: 86vh; max-height: 86dvh; overflow-y: auto; overscroll-behavior: contain; }
-  .dock:not(.open) .dock-body { display: none; }
-  .sheet-handle {
-    display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%;
-    background: var(--panel); border: 0; padding: 8px 0 4px; cursor: pointer; color: var(--muted); font-size: 12px;
-    position: sticky; top: 0; z-index: 1;
-  }
+  /* Closed, the first tab is just the slider; "Constellations" or the grip opens the rest. */
+  .dock[data-tab="sats"]:not(.open) [data-panel="sats"]:not(.block-howmany) { display: none; }
+  .dock.open { max-height: 76vh; max-height: 76svh; overscroll-behavior: contain; }
+  .dock > *, .dock-body > * { flex: none; }
+  .dock-body { display: contents; }
+  .sheet-head { display: block; order: 0; position: sticky; top: 0; z-index: 2; background: var(--panel); }
+  .sheet-handle { display: flex; justify-content: center; align-items: center; width: 100%; height: 20px; background: none; border: 0; padding: 0; cursor: pointer; }
   .sheet-grip { width: 40px; height: 4px; border-radius: 2px; background: var(--rule-strong); }
-  .block { padding: 10px 16px 14px; }
-  .block-howmany { padding-top: 2px; }
-  .block-howmany h2 { display: none; }
-  .shown-num { font-size: 30px; }
+  .dock.open .sheet-grip { background: var(--muted); }
+  .tabs { display: flex; padding: 0 6px; border-bottom: 1px solid var(--rule); }
+  .tab {
+    flex: 1 1 0; min-width: 0; height: 40px; padding: 0 2px; background: none; border: 0; border-bottom: 2px solid transparent;
+    color: var(--muted); font-size: 13px; white-space: nowrap; cursor: pointer;
+  }
+  .tab[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--star); font-weight: 600; }
+  .dock [data-panel] { display: none; }
+  .dock[data-tab="sats"] [data-panel="sats"], .dock[data-tab="when"] [data-panel="when"], .dock[data-tab="where"] [data-panel="where"],
+  .dock[data-tab="display"] [data-panel="display"], .dock[data-tab="skies"] [data-panel="skies"] { display: block; }
+  .block-howmany { order: 1; } .dock > .sky-words { order: 2; } .dock-body > .block { order: 3; }
+
+  .block { padding: 12px 14px 14px; }
+  .block h2 { font-size: 17px; }
+  .block-howmany { padding-top: 8px; padding-bottom: 8px; }
+  .block-howmany h2, .block-where h2, .block-mode h2 { display: none; }
+  .shown-num { font-size: 28px; }
   .stage-words { min-height: 0; font-size: 13px; margin: 2px 0 2px; }
-  .dock:not(.open) .stage-words { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dock:not(.open) .stage-words { display: none; }
+  .shown { flex-wrap: nowrap; align-items: center; }
+  .shown-cap { white-space: nowrap; }
+  .more-btn { display: block; margin-left: auto; padding: 10px 10px; font-size: 13px; white-space: nowrap; }
+  .more-btn::after { content: " \25B8"; }
+  .dock.open .more-btn { display: none; }
+  .stops { height: 40px; }
+  .dock > .sky-words { margin: 0; padding: 10px 14px 12px; border-bottom: 1px solid var(--rule); }
+
+  /* sliders: a thumb you can get hold of */
+  input[type="range"] { height: 40px; }
+  input[type="range"]::-webkit-slider-thumb { width: 14px; height: 30px; margin-top: -10px; border-radius: 6px; }
+  input[type="range"]::-moz-range-thumb { width: 12px; height: 28px; border-radius: 6px; }
+  #time-slider { height: 40px; }
+  #time-slider::-webkit-slider-thumb { margin-top: -8px; }
+
+  /* When: clock and date on one line, then the bar, then the buttons */
+  .dock[data-tab="when"] > .when { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 6px; }
+  .dock > .when { margin: 0; padding: 8px 14px 12px; border: 0; background: none; }
+  .when-top { display: contents; }
+  .when-title, #clock-utc, .field-date > span, #clock-note { display: none; }
+  .clock { grid-area: 1 / 1; }
+  .field-date { grid-area: 1 / 2; }
+  /* 16px stops iOS zooming the page when a field is tapped. */
+  .field input[type="date"], .field input[type="number"] { font-size: 16px; }
+  .field input[type="date"] { padding: 6px 8px; min-height: 36px; }
+  #time-slider { grid-area: 2 / 1 / auto / -1; }
+  .ticks { grid-area: 3 / 1 / auto / -1; margin-top: -8px; }
+  .play-row { grid-area: 4 / 1 / auto / -1; }
+  .play-row .btn { padding: 10px 16px; }
+  .seg-small span { padding: 10px 11px; font-size: 13px; }
+  .quick { grid-area: 5 / 1 / auto / -1; flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px; padding: 0 14px 2px; scrollbar-width: none; }
+  .quick::-webkit-scrollbar, .places::-webkit-scrollbar, .skies-list::-webkit-scrollbar { display: none; }
+  .quick .btn { flex: none; padding: 10px 12px; }
+  #quick-note { grid-area: 6 / 1 / auto / -1; }
+  .moonline { grid-area: 7 / 1 / auto / -1; margin: 0; }
+
+  /* Where: your own location first, then the places, then how dark */
+  .dock[data-tab="where"] .block-where { display: flex; flex-wrap: wrap; gap: 8px 10px; }
+  .block-where > *, .latlon > * { flex: 1 1 100%; min-width: 0; }
+  .latlon { display: contents; }
+  .latlon .btn { order: 1; padding: 11px 12px; }
+  .places { order: 2; flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px; padding: 0 14px 2px; scrollbar-width: none; }
+  .chip { flex: none; padding: 9px 13px; }
+  #place-why { order: 3; min-height: 0; }
+  #geo-note { order: 3; }
+  #geo-note:empty { display: none; }
+  .field-set { order: 4; margin-top: 2px; }
+  .seg span { padding: 10px 10px; }
+  .latlon .field { order: 5; flex: 1 1 40%; }
+  .field input[type="number"] { padding: 8px; }
+
+  /* Display: the three modes as one row, with the chosen one explained beneath */
+  .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+  .mode { display: contents; }
+  .mode input { position: absolute; opacity: 0; pointer-events: none; }
+  .mode b {
+    grid-row: 1; display: grid; place-items: center; min-height: 46px; padding: 5px 6px; text-align: center; text-wrap: balance;
+    font-size: 13px; font-weight: 500; line-height: 1.2; border: 1px solid var(--rule-strong); border-left-width: 0; cursor: pointer;
+  }
+  .mode:first-child b { border-left-width: 1px; border-radius: var(--radius) 0 0 var(--radius); }
+  .mode:last-child b { border-radius: 0 var(--radius) var(--radius) 0; }
+  .mode:has(input:checked) b { background: var(--ink); color: var(--night); border-color: var(--ink); }
+  .mode:has(input:focus-visible) b { outline: 2px solid var(--star); outline-offset: -2px; }
+  .mode span { display: none; grid-row: 2; grid-column: 1 / -1; margin-top: 8px; }
+  .mode:has(input:checked) span { display: block; }
+
+  /* Examples */
+  .dock > .skies { border: 0; background: none; padding: 10px 0 12px; }
+  .skies h2 { display: none; }
+  .skies-list { flex-direction: row; gap: 8px; overflow-x: auto; padding: 0 14px 2px; scroll-snap-type: x proximity; scroll-padding-left: 14px; scrollbar-width: none; }
+  .skies-list li { flex: 0 0 236px; scroll-snap-align: start; }
+  .sky-link { margin: 0; height: 100%; padding: 8px 10px; border: 1px solid var(--rule-strong); background: var(--panel-2); }
+
+  /* Constellations */
+  .con-row { grid-template-columns: 30px minmax(0, 1fr) auto; }
+  .con-toggle { width: 22px; height: 22px; margin-top: 0; }
+  .con summary { padding: 7px 0; }
+  .bright-item summary { padding: 9px 0; }
+  .bright-item .btn { padding: 8px 12px; font-size: 13px; }
+
   .explain { padding-top: 36px; font-size: 17px; }
   .foot { margin: 0 16px; }
+  .foot p:first-child a { padding: 6px 0; }
 }
 @media (max-width: 420px) {
-  .latlon { grid-template-columns: 1fr 1fr; }
-  .latlon .btn { grid-column: 1 / -1; }
-  .seg span { padding: 6px 8px; }
-  .fo-num { font-size: 32px; }
+  .seg span { padding: 10px 8px; }
+}
+@media (max-width: 380px) {
+  .faceoff { column-gap: 8px; }
+  .fo-cap { font-size: 11.5px; }
+}
+@media (min-width: 600px) and (max-width: 999px) {
+  .lede { white-space: normal; }
+  .lede .wide-only { display: inline; }
+  .lede .narrow-only { display: none; }
+}
+@media (max-width: 350px) {
+  .lede { font-size: 12.5px; }
+  .fo-cap { white-space: normal; }
+  .stop { font-size: 11px; padding: 2px 0; }
+  .stop b { font-size: 13px; }
+  .more-btn { padding: 8px 8px; }
+  .tab { font-size: 12px; }
+  .switch-btn { padding: 0 8px; font-size: 12px; }
+  .stage-note { max-width: calc(100% - 216px); }
+  .fo-num { font-size: 23px; }
+}
+
+/* A phone on its side: the picture on the left, numbers and controls on the right. */
+@media (max-width: 999px) and (orientation: landscape) and (max-height: 560px) {
+  .app { display: grid; grid-template-columns: minmax(0, 1fr) min(360px, 46vw); grid-template-rows: auto auto minmax(0, 1fr); }
+  .stage { grid-column: 1; grid-row: 1 / -1; min-height: 0; border-top: 0; }
+  .masthead { grid-column: 2; grid-row: 1; }
+  .faceoff { grid-column: 2; grid-row: 2; }
+  .dock { grid-column: 2; grid-row: 3; max-height: none; border-left: 1px solid var(--rule); }
+  .masthead, .faceoff { border-left: 1px solid var(--rule); }
+  .lede, .sheet-handle, .more-btn { display: none; }
+  /* There is room beside the picture for the whole first tab. */
+  .dock[data-tab="sats"]:not(.open) [data-panel="sats"]:not(.block-howmany) { display: block; }
+  .dock:not(.open) .stage-words { display: block; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dock, .toast { transition: none; }
+  .toast { transition: none; }
 }
 
 /* ---------- About page ---------- */

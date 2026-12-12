@@ -4,26 +4,31 @@
 // core function runs here instead, less often.
 import { activeCount } from '../core/orbits.js';
 import { starsAboveHorizon, limitingMag } from '../core/brightness.js';
-import { sunInWords } from './time.js';
+import { sunInWords, toLocalSolar, formatHM } from './time.js';
 import { fmt, totals } from './format.js';
 
 const FIELDS = ['timeMs', 'lat', 'lon', 'deploy', 'darkLimit', 'enabled', 'magOverride'];
 
 export function mountReadout({ store, fleet, counter }) {
   const lede = document.getElementById('lede');
+  const foAbove = document.getElementById('fo-above');
   const foSats = document.getElementById('fo-sats');
   const foStars = document.getElementById('fo-stars');
   const foRatio = document.getElementById('fo-ratio');
   const breakdown = document.getElementById('breakdown');
   const sunstate = document.getElementById('sunstate');
   const skySub = document.getElementById('sky-sub');
+  const notePlace = document.getElementById('note-place');
+  const noteWhen = document.getElementById('note-when');
 
   // ----- headline sentence (all constellations, independent of toggles) -----
   const t = totals(fleet);
   const b = (n) => `<strong>${fmt(n)}</strong>`;
   const extra = t.filed - t.approved;
-  lede.innerHTML = `Regulators have approved ${b(t.approved)} satellites in the constellations here. `
-    + `${b(t.inOrbit)} are in orbit today.${extra > 0 ? ` Another ${b(extra)} have been filed but not approved.` : ''}`;
+  // A phone has room for one line: the two numbers, in fewer words (wide-only / narrow-only).
+  const w = (text) => `<span class="wide-only">${text}</span>`;
+  lede.innerHTML = `${w('Regulators have approved ')}${b(t.approved)} satellites${w(' in the constellations here')}<span class="narrow-only"> approved</span>. `
+    + `${b(t.inOrbit)} ${w('are ')}in orbit today.${extra > 0 ? w(` Another ${b(extra)} have been filed but not approved.`) : ''}`;
 
   // ----- counts -----
   let busy = false, dirty = true;
@@ -48,6 +53,7 @@ export function mountReadout({ store, fleet, counter }) {
 
   function show(r, s) {
     const stars = starsAboveHorizon(r.limitMag);
+    foAbove.textContent = fmt(r.above);
     foSats.textContent = fmt(r.visible);
     foStars.textContent = fmt(stars);
     foRatio.textContent = `Right now: ${ratioWords(r.visible, stars).replace(/^./, (c) => c.toLowerCase())}.`;
@@ -57,12 +63,15 @@ export function mountReadout({ store, fleet, counter }) {
       : `${fmt(r.above)} satellites are above your horizon. ${fmt(r.aboveSunlit)} of them are in sunlight, `
         + `and ${fmt(r.visible)} are bright enough to see with the unaided eye${r.visible > 0 ? ` (brightest magnitude ${r.brightestMag.toFixed(1)})` : ''}.`
         + moonlightWords(r, s);
-    sunstate.textContent = `${sunInWords(s.lat, s.lon, s.timeMs).text} Faintest star visible overhead: magnitude ${r.limitMag.toFixed(1)}.`;
+    const sun = sunInWords(s.lat, s.lon, s.timeMs);
+    sunstate.textContent = `${sun.text} Faintest star visible overhead: magnitude ${r.limitMag.toFixed(1)}.`;
+    noteWhen.textContent = `${formatHM(toLocalSolar(s.timeMs, s.lon).hours)} · ${skyWord(sun)}`;
   }
 
   function renderPlace(s) {
     skySub.textContent = s.placeName
       ?? `${Math.abs(s.lat).toFixed(2)}° ${s.lat >= 0 ? 'N' : 'S'}, ${Math.abs(s.lon).toFixed(2)}° ${s.lon >= 0 ? 'E' : 'W'}`;
+    notePlace.textContent = skySub.textContent;
   }
 
   renderPlace(store.get());
@@ -77,6 +86,13 @@ export function mountReadout({ store, fleet, counter }) {
   const first = snapshot();
   show(counter.now(first), first);
   dirty = false;
+}
+
+/** One or two words for how dark it is, for the small label over the picture on a phone. */
+export function skyWord(sun) {
+  if (sun.phase === 'day') return 'Daytime';
+  if (sun.phase === 'civil' || sun.phase === 'nautical') return sun.rising ? 'Dawn' : 'Dusk';
+  return sun.phase === 'astronomical' ? 'Nearly dark' : 'Night';
 }
 
 /** When moonlight, not twilight or the site's own sky, sets the limit: say so. */
