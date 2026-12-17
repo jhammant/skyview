@@ -5,6 +5,8 @@ import { orbitRates, buildFleet, shellAngles, satEci, sunlit, evaluateSky, activ
 import { apparentMag, limitingMag, phaseFactor, airmass } from '../public/js/core/brightness.js';
 import { CATALOGUE } from '../public/js/data/catalogue.js';
 import { DEFAULT_STATE } from '../public/js/core/state.js';
+import { GLSL_ORBIT } from '../public/js/core/orbits.js';
+import { GLSL_ORBIT_PREV } from '../public/js/views/sky/glsl.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b}±${tol}, got ${a}`);
 
@@ -37,6 +39,12 @@ test('fleet has one record per satellite, within shader limits', () => {
   assert.equal(fleet.count, total);
   assert.equal(fleet.attrs.length, total * 4);
   assert.ok(fleet.shells.length <= MAX_SHELLS);
+});
+
+test('long-exposure orbits can fetch all three shell arrays from a texture', () => {
+  assert.match(GLSL_ORBIT, /#ifdef SKY_SHELL_TEXTURE/);
+  assert.match(GLSL_ORBIT, /uniform sampler2D uShells/);
+  assert.match(GLSL_ORBIT_PREV, /texelFetch\(uShells, ivec2\(i, 2\), 0\)/);
 });
 
 test('deployment stages add up: today, approved, filed', () => {

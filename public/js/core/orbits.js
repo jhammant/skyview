@@ -234,23 +234,31 @@ export function evaluateSky(fleet, state, { minAltDeg = 0 } = {}) {
 // three.js is y-up: convert with vec3(p.x, p.z, -p.y).
 export const GLSL_ORBIT = /* glsl */ `
 #define MAX_SHELLS ${MAX_SHELLS}
+#ifdef SKY_SHELL_TEXTURE
+uniform sampler2D uShells; // rows: shell A, shell B, previous shell A
+vec4 skyShellA(int i) { return texelFetch(uShells, ivec2(i, 0), 0); }
+vec4 skyShellB(int i) { return texelFetch(uShells, ivec2(i, 1), 0); }
+#else
 uniform vec4 uShellA[MAX_SHELLS]; // radius (RE), inclination, phase, raanShift
 uniform vec4 uShellB[MAX_SHELLS]; // standard magnitude, enabled, constellation index, 0
+vec4 skyShellA(int i) { return uShellA[i]; }
+vec4 skyShellB(int i) { return uShellB[i]; }
+#endif
 uniform float uDeploy;            // 0 today .. 1 everything approved .. 2 everything filed
 
 vec3 skySatEci(vec4 sat) {
-  vec4 sa = uShellA[int(sat.z + 0.5)];
+  vec4 sa = skyShellA(int(sat.z + 0.5));
   float raan = sat.x + sa.w;
   float u = sat.y + sa.z;
   float cu = cos(u), su = sin(u), cO = cos(raan), sO = sin(raan);
   float ci = cos(sa.y), si = sin(sa.y);
   return sa.x * vec3(cO * cu - sO * su * ci, sO * cu + cO * su * ci, su * si);
 }
-float skyStdMag(vec4 sat) { return uShellB[int(sat.z + 0.5)].x; }
-int skyConstellation(vec4 sat) { return int(uShellB[int(sat.z + 0.5)].z + 0.5); }
+float skyStdMag(vec4 sat) { return skyShellB(int(sat.z + 0.5)).x; }
+int skyConstellation(vec4 sat) { return int(skyShellB(int(sat.z + 0.5)).z + 0.5); }
 // 1.0 if this satellite is switched on (deployment stage and constellation toggle).
 float skyActive(vec4 sat) {
-  return (sat.w <= uDeploy && uShellB[int(sat.z + 0.5)].y > 0.5) ? 1.0 : 0.0;
+  return (sat.w <= uDeploy && skyShellB(int(sat.z + 0.5)).y > 0.5) ? 1.0 : 0.0;
 }
 // 1.0 in sunlight, 0.0 in Earth's shadow; a short ramp stands in for the penumbra.
 float skySunlit(vec3 r, vec3 sunDir) {

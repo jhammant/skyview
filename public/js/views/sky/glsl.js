@@ -83,8 +83,8 @@ bool skySatSeen(vec3 r, float stdMag, out vec3 enu, out float lit, out float mag
 // Taken from the core text so the orbit maths cannot drift apart.
 const eciFn = GLSL_ORBIT.match(/vec3 skySatEci\(vec4 sat\) \{[\s\S]*?\n\}/);
 if (!eciFn) throw new Error('sky view: skySatEci not found in GLSL_ORBIT');
-export const GLSL_ORBIT_PREV = 'uniform vec4 uShellA0[MAX_SHELLS];\n'
-  + eciFn[0].replace('skySatEci(', 'skySatEciPrev(').replace(/uShellA\[/g, 'uShellA0[') + '\n';
+export const GLSL_ORBIT_PREV = 'vec4 skyShellAPrev(int i) { return texelFetch(uShells, ivec2(i, 2), 0); }\n'
+  + eciFn[0].replace('skySatEci(', 'skySatEciPrev(').replace('skyShellA(', 'skyShellAPrev(') + '\n';
 
 /** Mirror of skyProject in JavaScript, for labels. Returns CSS pixels, or null if not drawable. */
 export function projectEnu(view, e, n, u, out) {

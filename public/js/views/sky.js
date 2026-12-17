@@ -246,13 +246,14 @@ export function createSkyView(container, { store, fleet, view: startView, census
           const t1 = trailSegT + (now - trailSegT) * k / K;
           subState.timeMs = t0; shellUniforms(fleet, subState, shellT0);
           subState.timeMs = t1; shellUniforms(fleet, subState, shellT1);
-          tr.shellA0.value.set(shellT0.a);
-          U.uShellA.value = shellT1.a;
+          tr.shellData.set(shellT1.a, 0);
+          tr.shellData.set(shellT1.b, MAX_SHELLS * 4);
+          tr.shellData.set(shellT0.a, MAX_SHELLS * 8);
+          tr.shellTex.needsUpdate = true;
           spin(U.uSpin0.value, t0, now); spin(U.uSpin1.value, t1, now);
           U.uTrailDt.value = (t1 - t0) / 1000;
           renderer.render(tr.lineScene, camera);
         }
-        U.uShellA.value = shellNow.a;
         trailSegT = now;
       }
       tr.rts.reverse();
