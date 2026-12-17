@@ -37,15 +37,8 @@ export function orbitRates(altKm, incDeg) {
   return { n, raanDot, periodMin: TAU / n / 60 };
 }
 
-/**
- * Build the fleet from the catalogue (see data/catalogue.js for the schema).
- * @returns {{
- *   count:number, attrs:Float32Array, shells:object[], constellations:object[],
- *   shellStart:Uint32Array, shellCount:Uint32Array }}
- * attrs is 4 floats per satellite: raan0, u0, shellIndex, deploy.
- * Satellites of one shell are contiguous: [shellStart[s], shellStart[s]+shellCount[s]).
- */
-export function buildFleet(catalogue) {
+/** Prepare fleet metadata and attribute storage from the catalogue. */
+function prepareFleet(catalogue) {
   const shells = [];
   const constellations = [];
   catalogue.forEach((c, ci) => {
@@ -73,36 +66,67 @@ export function buildFleet(catalogue) {
   const attrs = new Float32Array(total * 4);
   const shellStart = new Uint32Array(shells.length);
   const shellCount = new Uint32Array(shells.length);
-  let k = 0;
-  for (const s of shells) {
-    shellStart[s.index] = k;
-    shellCount[s.index] = s.count;
-    const rnd = mulberry32(0x5ca1ab1e ^ (s.index * 2654435761));
-    const P = s.planes;
-    const perPlane = Math.ceil(s.count / P);
-    // Sun-synchronous shells keep their planes at fixed local times: planes are
-    // spread over ltanSpreadH hours around ltanH instead of all the way round.
-    const sunSync = s.ltanH != null;
-    const spread = sunSync ? (s.ltanSpreadH ?? 0) * 15 * DEG : TAU;
-    for (let i = 0; i < s.count; i++) {
-      const p = i % P, q = Math.floor(i / P);
-      const raan0 = sunSync ? (P > 1 ? (p / (P - 1) - 0.5) * spread : 0) : (p / P) * TAU;
-      // Walker-style phasing between neighbouring planes plus a little scatter.
-      const u0 = mod((q / perPlane) * TAU + (p / P) * (TAU / perPlane) * 0.5 + (rnd() - 0.5) * (TAU / perPlane) * 0.2, TAU);
-      // Deployment order: a random draw decides which satellites exist at each stage.
-      const r = rnd() * s.count;
-      let deploy;
-      if (r < s.inOrbit) deploy = 0;
-      else if (r < s.approved) deploy = 0.0001 + 0.9999 * (r - s.inOrbit) / (s.approved - s.inOrbit);
-      else deploy = 1.0001 + 0.9999 * (r - s.approved) / (s.count - s.approved);
-      attrs[k * 4] = raan0;
-      attrs[k * 4 + 1] = u0;
-      attrs[k * 4 + 2] = s.index;
-      attrs[k * 4 + 3] = deploy;
-      k++;
-    }
-  }
   return { count: total, attrs, shells, constellations, shellStart, shellCount };
+}
+
+function* fillShell(fleet, s, start) {
+  let k = start;
+  fleet.shellStart[s.index] = k;
+  fleet.shellCount[s.index] = s.count;
+  const rnd = mulberry32(0x5ca1ab1e ^ (s.index * 2654435761));
+  const P = s.planes;
+  const perPlane = Math.ceil(s.count / P);
+  // Sun-synchronous shells keep their planes at fixed local times: planes are
+  // spread over ltanSpreadH hours around ltanH instead of all the way round.
+  const sunSync = s.ltanH != null;
+  const spread = sunSync ? (s.ltanSpreadH ?? 0) * 15 * DEG : TAU;
+  for (let i = 0; i < s.count; i++) {
+    const p = i % P, q = Math.floor(i / P);
+    const raan0 = sunSync ? (P > 1 ? (p / (P - 1) - 0.5) * spread : 0) : (p / P) * TAU;
+    // Walker-style phasing between neighbouring planes plus a little scatter.
+    const u0 = mod((q / perPlane) * TAU + (p / P) * (TAU / perPlane) * 0.5 + (rnd() - 0.5) * (TAU / perPlane) * 0.2, TAU);
+    // Deployment order: a random draw decides which satellites exist at each stage.
+    const r = rnd() * s.count;
+    let deploy;
+    if (r < s.inOrbit) deploy = 0;
+    else if (r < s.approved) deploy = 0.0001 + 0.9999 * (r - s.inOrbit) / (s.approved - s.inOrbit);
+    else deploy = 1.0001 + 0.9999 * (r - s.approved) / (s.count - s.approved);
+    fleet.attrs[k * 4] = raan0;
+    fleet.attrs[k * 4 + 1] = u0;
+    fleet.attrs[k * 4 + 2] = s.index;
+    fleet.attrs[k * 4 + 3] = deploy;
+    k++;
+    if (i % 8192 === 8191) yield;
+  }
+}
+
+/**
+ * Build the fleet from the catalogue (see data/catalogue.js for the schema).
+ * @returns {{
+ *   count:number, attrs:Float32Array, shells:object[], constellations:object[],
+ *   shellStart:Uint32Array, shellCount:Uint32Array }}
+ * attrs is 4 floats per satellite: raan0, u0, shellIndex, deploy.
+ * Satellites of one shell are contiguous: [shellStart[s], shellStart[s]+shellCount[s]).
+ */
+export function buildFleet(catalogue) {
+  const fleet = prepareFleet(catalogue);
+  let start = 0;
+  for (const s of fleet.shells) {
+    for (const _ of fillShell(fleet, s, start)) void _;
+    start += s.count;
+  }
+  return fleet;
+}
+
+/** Build the same fleet without one long task, yielding between attribute chunks. */
+export async function buildFleetAsync(catalogue) {
+  const fleet = prepareFleet(catalogue);
+  let start = 0;
+  for (const s of fleet.shells) {
+    for (const _ of fillShell(fleet, s, start)) await new Promise((resolve) => setTimeout(resolve, 0));
+    start += s.count;
+  }
+  return fleet;
 }
 
 /** Angle moved along the orbit, and plane rotation, for one shell at a time (radians, 0..2π). */

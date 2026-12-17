@@ -53,7 +53,5 @@ export function createCounter(fleet) {
         pump();
       });
     },
-    /** Count straight away on this thread (used once, so the first numbers appear with the page). */
-    now: (state) => evaluateSky(fleet, state),
   };
 }

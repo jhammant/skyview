@@ -1,7 +1,7 @@
 // Page entry: builds the fleet once, restores the scene from the link (or the
 // default scene), starts the clock, mounts both views and wires the controls.
 import { CATALOGUE, CATALOGUE_AS_OF } from './data/catalogue.js';
-import { buildFleet } from './core/orbits.js';
+import { buildFleetAsync } from './core/orbits.js';
 import { createStore, startClock } from './core/state.js';
 import { decodeScene } from './ui/hash.js';
 import { toLocalSolar, nightEvents, nightfall } from './ui/time.js';
@@ -46,7 +46,7 @@ const asOf = document.getElementById('as-of');
 asOf.textContent = new Date(`${CATALOGUE_AS_OF}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 asOf.dateTime = CATALOGUE_AS_OF;
 
-const fleet = buildFleet(CATALOGUE);
+const fleet = await buildFleetAsync(CATALOGUE);
 startClock(store);
 
 const ctx = { store, fleet, counter: createCounter(fleet) };

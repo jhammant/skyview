@@ -9,6 +9,8 @@ import { sunAltitudeDeg } from '../public/js/core/astro.js';
 import { buildFleet, evaluateSky } from '../public/js/core/orbits.js';
 import { CATALOGUE } from '../public/js/data/catalogue.js';
 import { nightNote } from '../public/js/ui/when.js';
+import { mountReadout } from '../public/js/ui/readout.js';
+import { createStore } from '../public/js/core/state.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b}±${tol}, got ${a}`);
 const MIN = 60000;
@@ -260,6 +262,32 @@ test('"Try these skies" scenes are real, whole-second, round-trip through links 
   assert.ok(moon.illuminated > 0.97 && moon.altDeg > 0, JSON.stringify(moon.name));
   // Today's sky: in orbit only, darkest preset.
   assert.equal(by['today-dark'].state.deploy, 0);
+});
+
+test('readout waits for its first worker count instead of counting on the main thread', async () => {
+  const ids = ['lede', 'fo-above', 'fo-sats', 'fo-stars', 'fo-ratio', 'breakdown', 'sunstate', 'sky-sub', 'note-place', 'note-when'];
+  const elements = Object.fromEntries(ids.map((id) => [id, { textContent: '', innerHTML: '' }]));
+  const oldDocument = globalThis.document, oldSetInterval = globalThis.setInterval;
+  globalThis.document = { getElementById: (id) => elements[id] };
+  globalThis.setInterval = () => 0;
+  let resolve;
+  const result = { above: 12, aboveSunlit: 8, visible: 3, brightestMag: 2.5, limitMag: 6, moon: null };
+  const counter = {
+    now() { throw new Error('synchronous count'); },
+    count() { return new Promise((r) => { resolve = r; }); },
+  };
+  try {
+    mountReadout({ store: createStore({ playing: false }), fleet: buildFleet(CATALOGUE), counter });
+    assert.equal(elements['fo-sats'].textContent, '…');
+    assert.equal(elements['fo-ratio'].textContent, 'Counting the visible sky…');
+    resolve(result);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(elements['fo-sats'].textContent, '3');
+    assert.match(elements['fo-ratio'].textContent, /satellite/);
+  } finally {
+    globalThis.document = oldDocument;
+    globalThis.setInterval = oldSetInterval;
+  }
 });
 
 test('the count sentence names the Moon only when moonlight sets the limit', () => {
