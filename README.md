@@ -69,7 +69,7 @@ public/
   js/workers/counts.js            counts what is overhead off the main thread
 ```
 
-The scene lives in the URL hash, so a copied link opens the same place, time, satellites and settings. The "Try these skies" links at the top of the page are built the same way, with their instants found by the
+The scene lives in the URL hash, so a copied link opens the same place, time, satellites, settings and sky framing. The "Try these skies" links at the top of the page are built the same way, with their instants found by the
 sunset and Moon finders rather than typed in.
 
 ## Where the numbers come from

@@ -14,6 +14,7 @@ export const DEFAULT_STATE = {
   enabled: {},          // constellation id -> false to hide (missing = shown)
   magOverride: {},      // constellation id -> standard magnitude chosen by the reader
   skyMode: 'eye',       // 'eye' what you would see | 'all' everything overhead | 'exposure' camera trails
+  skyView: null,         // projection and camera framing; null = choose the default for the scene
 };
 
 export function createStore(initial = {}) {

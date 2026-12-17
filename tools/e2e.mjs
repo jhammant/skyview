@@ -86,12 +86,15 @@ export default async ({ open, evalJs, shot, sleep, logs, send }) => {
   // 7. A copied link reproduces the scene.
   await clickText('#places', 'Tromsø'); await setDeploy(1.5); await sleep(1200);
   await evalJs(`document.getElementById('play').textContent.trim() === 'Pause' && document.getElementById('play').click()`);
+  await evalJs(`document.querySelectorAll('#sky .skv-proj button')[1].click()`);
   await sleep(1200);
   const hash = await evalJs(`location.hash`);
   const a = [await text('#shown-num'), await text('#fo-sats'), await text('#fo-stars')].join('|');
   await open('about:blank'); await open(URL0 + hash, 1600, 900); await sleep(2500);
   const b = [await text('#shown-num'), await text('#fo-sats'), await text('#fo-stars')].join('|');
   check('share link reproduces the same numbers', a === b && hash !== before, `${a} vs ${b}`);
+  check('share link reproduces sky framing', /(?:^#|&)view=all(?:&|$)/.test(hash)
+    && await evalJs(`document.querySelectorAll('#sky .skv-proj button')[1].getAttribute('aria-pressed')`) === 'true', hash);
 
   // 7b. Star precession follows a date change without reloading the catalogue.
   await open(URL0 + 'dev-sky.html?t=2026-01-01T00:00:00Z&paused=1', 1000, 700); await sleep(800);

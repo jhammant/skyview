@@ -39,6 +39,7 @@ export function twilightWord(sunAltDeg) {
 }
 
 export function createSkyView(container, { store, fleet, view: startView, census: wantCensus, hideStars } = {}) {
+  startView ??= store.get().skyView;
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
   const root = document.createElement('div');
   root.className = 'skv';
@@ -59,7 +60,7 @@ export function createSkyView(container, { store, fleet, view: startView, census
     width: 1, height: 1, dpr: 1, discR: 1,
     camR: [1, 0, 0], camU: [0, 0, 1], camF: [0, 1, 0], scale: [1, 1],
   };
-  const userSetLook = startView && (startView.az != null || startView.alt != null || startView.fov != null);
+  let userSetLook = startView && (startView.az != null || startView.alt != null || startView.fov != null);
   if (startView?.az != null) view.az = +startView.az;
   if (startView?.alt != null) view.alt = +startView.alt;
   // the starting view may zoom past the reader's 30° limit, to inspect the Moon's disc (dev page)
@@ -175,7 +176,12 @@ export function createSkyView(container, { store, fleet, view: startView, census
 
   // ---- overlay and interaction
   let labelsDirty = true;
-  const overlay = createOverlay(root, canvas, view, () => { updateCamera(); labelsDirty = true; });
+  const overlay = createOverlay(root, canvas, view, () => {
+    updateCamera();
+    labelsDirty = true;
+    store.set({ skyView: view.proj === 1 ? { proj: 'all' }
+      : { proj: 'look', az: view.az, alt: view.alt, fov: view.fov } });
+  });
 
   function resize() {
     const w = root.clientWidth, h = root.clientHeight;
@@ -196,7 +202,22 @@ export function createSkyView(container, { store, fleet, view: startView, census
   resize();
 
   const unsub = store.subscribe((s, patch) => {
-    if (('lat' in patch || 'lon' in patch) && !userSetLook) { faceDefault(); updateCamera(); labelsDirty = true; }
+    if ('skyView' in patch) {
+      const v = patch.skyView;
+      if (v) {
+        view.proj = v.proj === 'all' ? 1 : 0;
+        if (v.az != null) view.az = +v.az;
+        if (v.alt != null) view.alt = +v.alt;
+        if (v.fov != null) view.fov = +v.fov;
+        userSetLook = v.az != null || v.alt != null || v.fov != null;
+      } else {
+        view.proj = 0; view.fov = 90; userSetLook = false;
+        faceDefault();
+      }
+      updateCamera(); overlay.syncButtons(); labelsDirty = true;
+    } else if (('lat' in patch || 'lon' in patch) && !userSetLook) {
+      faceDefault(); updateCamera(); labelsDirty = true;
+    }
   });
 
   // ---- camera trails (exposure mode)

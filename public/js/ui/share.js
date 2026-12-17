@@ -34,7 +34,7 @@ export function mountShare({ store }) {
   addEventListener('hashchange', () => {
     if (location.hash === written) return;
     const scene = decodeScene(location.hash);
-    if (scene) store.set({ ...scene, playing: false });
+    if (scene) store.set({ ...scene, skyView: scene.skyView ?? null, playing: false });
   });
 
   let hideTimer = 0;

@@ -35,6 +35,19 @@ test('hash: a scene survives encode then decode', () => {
   assert.deepEqual(back.magOverride, { ast: 3.25, starmind: 4.5 });
 });
 
+test('hash: sky projection and camera framing survive a copied link', () => {
+  const state = { lat: 51.5, lon: 0, timeMs: 0, deploy: 1, enabled: {}, skyMode: 'eye', darkLimit: 6, magOverride: {},
+    skyView: { proj: 'look', az: 271.25, alt: 42.5, fov: 55 } };
+  const hash = encodeScene(state);
+  assert.match(hash, /&view=look,271.25,42.5,55(?:&|$)/);
+  assert.deepEqual(decodeScene(hash).skyView, state.skyView);
+  assert.deepEqual(decodeScene(encodeScene({ ...state, skyView: { proj: 'all' } })).skyView, { proj: 'all' });
+  assert.equal(decodeScene('#at=0,0&view=look,20,100,50').skyView, undefined);
+  assert.equal(decodeScene('#at=0,0&view=look,20,40,1000').skyView, undefined);
+  assert.equal(decodeScene('#at=0,0&view=other').skyView, undefined);
+  assert.equal(decodeScene('#at=0,0').skyView, undefined);
+});
+
 test('hash: time keeps its seconds, and drops them when zero', () => {
   const base = { lat: 0, lon: 0, placeName: null, deploy: 1, enabled: {}, skyMode: 'eye', darkLimit: 6, magOverride: {} };
   const withSec = Date.UTC(2026, 11, 11, 16, 52, 37);
