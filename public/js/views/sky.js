@@ -6,7 +6,7 @@
 // sets the starting view; opts.census = true logs GPU counts of what the shader sees.
 
 import * as THREE from 'three';
-import { DEG, gmst, sunEci, moonEci, moonInfo } from '../core/astro.js';
+import { DEG, gmst, sunEci, moonEci, moonInfo, precessionAngle } from '../core/astro.js';
 import { shellUniforms, MAX_SHELLS } from '../core/orbits.js';
 import { limitingMag, moonSkyNl } from '../core/brightness.js';
 import { createBackground, skyUniforms } from './sky/background.js';
@@ -107,7 +107,7 @@ export function createSkyView(container, { store, fleet, view: startView, census
       .then((r) => { if (!r.ok) throw new Error(`star catalogue: HTTP ${r.status}`); return r.arrayBuffer(); })
       .then((buf) => {
         if (disposed) return;
-        stars = createStars(U, parseStars(buf, store.get().timeMs));
+        stars = createStars(U, parseStars(buf));
         if (!hideStars) scene.add(stars.points);
         clearStarWarning?.();
         clearStarWarning = null;
@@ -448,7 +448,10 @@ export function createSkyView(container, { store, fleet, view: startView, census
     bg.uniforms.uSunAltDeg.value = sunAltDeg;
     bg.uniforms.uDark.value = s.darkLimit ?? 6.5;
     moonUniforms();
-    if (stars) stars.uniforms.uStarLimit.value = limit;
+    if (stars) {
+      stars.uniforms.uStarLimit.value = limit;
+      stars.uniforms.uStarPrecession.value = precessionAngle(s.timeMs);
+    }
     sats.uniforms.uMode.value = mode;
     sats.uniforms.uLimit.value = limit;
     sats.uniforms.uDensity.value = mode === MODE.all ? densityScale(s) : 1;
@@ -509,6 +512,6 @@ export function createSkyView(container, { store, fleet, view: startView, census
       root.remove();
     },
     /** For tests and the dev page. */
-    debug: { renderer, view, census: () => sats.census(renderer, camera, eyeLimit), moon: debugMoon },
+    debug: { renderer, view, stars: () => stars, census: () => sats.census(renderer, camera, eyeLimit), moon: debugMoon },
   };
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sunEci, sunAltitudeDeg, gmst, DEG, subSolarPoint } from '../public/js/core/astro.js';
+import { sunEci, sunAltitudeDeg, gmst, DEG, subSolarPoint, precessionAngle } from '../public/js/core/astro.js';
 import { orbitRates, buildFleet, shellAngles, satEci, sunlit, evaluateSky, activeCount, MAX_SHELLS } from '../public/js/core/orbits.js';
 import { apparentMag, limitingMag, phaseFactor, airmass } from '../public/js/core/brightness.js';
 import { CATALOGUE } from '../public/js/data/catalogue.js';
@@ -31,6 +31,13 @@ test('Sun is near due south and ~62° up at London local noon on the June solsti
 
 test('GMST at J2000 epoch is 280.46°', () => {
   near(gmst(Date.UTC(2000, 0, 1, 12)) / DEG, 280.46, 0.01);
+});
+
+test('star precession follows the selected date from J2000', () => {
+  assert.equal(precessionAngle(Date.UTC(2000, 0, 1, 12)), 0);
+  const from2026 = precessionAngle(Date.UTC(2026, 0, 1));
+  const from2126 = precessionAngle(Date.UTC(2126, 0, 1));
+  near((from2126 - from2026) / DEG, 100 * 50.29 / 3600, 0.001);
 });
 
 test('fleet has one record per satellite, within shader limits', () => {

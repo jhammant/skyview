@@ -93,6 +93,14 @@ export default async ({ open, evalJs, shot, sleep, logs, send }) => {
   const b = [await text('#shown-num'), await text('#fo-sats'), await text('#fo-stars')].join('|');
   check('share link reproduces the same numbers', a === b && hash !== before, `${a} vs ${b}`);
 
+  // 7b. Star precession follows a date change without reloading the catalogue.
+  await open(URL0 + 'dev-sky.html?t=2026-01-01T00:00:00Z&paused=1', 1000, 700); await sleep(800);
+  const p2026 = await evalJs(`window.__sky.sky.debug.stars()?.uniforms.uStarPrecession.value`);
+  await evalJs(`window.__sky.store.set({ timeMs: Date.UTC(2126, 0, 1) })`); await sleep(150);
+  const p2126 = await evalJs(`window.__sky.sky.debug.stars()?.uniforms.uStarPrecession.value`);
+  check('stars follow the selected date', Number.isFinite(p2026) && Number.isFinite(p2126) && Math.abs(p2126 - p2026) > 0.02,
+    `${p2026} -> ${p2126} radians`);
+
   // 8. Phone: one app screen. One view at a time, and every control in a tabbed
   //    sheet with the picture still in sight. 390 x 664 is an iPhone with Safari's bars showing.
   const PH = 664;

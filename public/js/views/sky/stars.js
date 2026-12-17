@@ -3,39 +3,30 @@
 
 import * as THREE from 'three';
 import { GLSL_BRIGHTNESS } from '../../core/brightness.js';
-import { julianDate } from '../../core/astro.js';
+import { precessionAngle } from '../../core/astro.js';
 import { GLSL_VIEW, GLSL_DOT, GLSL_DOT_FRAG } from './glsl.js';
 
 export const STAR_CATALOGUE_LIMIT = 6.5;
 
 /**
- * Parse bsc5.bin (see tools/sky-stars.mjs) into ECI unit vectors, precessed from
- * J2000 to the given date so they share the core's frame (mean equinox of date).
+ * Parse bsc5.bin (see tools/sky-stars.mjs) into J2000 unit vectors. The shader
+ * precesses them to the displayed date so they share the core's frame.
  * @returns {{count:number, star:Float32Array (x,y,z,mag), bv:Float32Array}}
  */
-export function parseStars(buffer, timeMs) {
+export function parseStars(buffer) {
   const dv = new DataView(buffer);
   const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
   if (magic !== 'YBS1') throw new Error('star catalogue: bad file');
   const count = dv.getUint32(4, true);
   const star = new Float32Array(count * 4);
   const bv = new Float32Array(count);
-  // General precession in ecliptic longitude, 50.29 arcseconds a year.
-  const years = (julianDate(timeMs) - 2451545.0) / 365.25;
-  const p = (50.29 / 3600) * years * Math.PI / 180;
-  const eps = 23.4393 * Math.PI / 180;
-  const ce = Math.cos(eps), se = Math.sin(eps), cp = Math.cos(p), sp = Math.sin(p);
   for (let i = 0; i < count; i++) {
     const o = 8 + i * 8;
     const ra = dv.getUint16(o, true) / 65536 * 2 * Math.PI;
     const dec = dv.getInt16(o + 2, true) / 32767 * Math.PI / 2;
-    // equatorial J2000 unit vector
-    let x = Math.cos(dec) * Math.cos(ra), y = Math.cos(dec) * Math.sin(ra), z = Math.sin(dec);
-    // to ecliptic, turn about the ecliptic pole, and back
-    const ey = ce * y + se * z, ez = -se * y + ce * z;
-    const rx = cp * x - sp * ey, ry = sp * x + cp * ey;
-    x = rx; y = ce * ry - se * ez; z = se * ry + ce * ez;
-    star[i * 4] = x; star[i * 4 + 1] = y; star[i * 4 + 2] = z;
+    star[i * 4] = Math.cos(dec) * Math.cos(ra);
+    star[i * 4 + 1] = Math.cos(dec) * Math.sin(ra);
+    star[i * 4 + 2] = Math.sin(dec);
     star[i * 4 + 3] = dv.getInt16(o + 4, true) / 100;
     bv[i] = dv.getInt16(o + 6, true) / 1000;
   }
@@ -47,10 +38,19 @@ ${GLSL_VIEW}
 ${GLSL_BRIGHTNESS}
 ${GLSL_DOT}
 uniform float uStarLimit;
-in vec4 aStar;     // ECI unit vector, V magnitude
+uniform float uStarPrecession;
+in vec4 aStar;     // J2000 equatorial unit vector, V magnitude
 in float aBV;      // B-V colour index
 out vec4 vColor;
 out float vSize;
+
+vec3 precessStar(vec3 p) {
+  const float eps = 0.4090928042;
+  float ce = cos(eps), se = sin(eps), cp = cos(uStarPrecession), sp = sin(uStarPrecession);
+  float ey = ce * p.y + se * p.z, ez = -se * p.y + ce * p.z;
+  float ry = sp * p.x + cp * ey;
+  return vec3(cp * p.x - sp * ey, ce * ry - se * ez, se * ry + ce * ez);
+}
 
 vec3 bvColour(float bv) {
   // blue-white O/B stars through white, yellow, orange to red M stars
@@ -62,7 +62,7 @@ vec3 bvColour(float bv) {
 
 void main() {
   gl_Position = SKY_OFF; gl_PointSize = 0.0; vColor = vec4(0.0); vSize = 0.0;
-  vec3 enu = skyToEnu(aStar.xyz);
+  vec3 enu = skyToEnu(precessStar(aStar.xyz));
   if (enu.z <= 0.0) return;
   float mag = aStar.w + SKY_EXT_K * (skyAirmass(asin(enu.z)) - 1.0);
   if (mag > uStarLimit) return;
@@ -97,7 +97,7 @@ export function createStars(uniforms, data) {
     glslVersion: THREE.GLSL3,
     vertexShader: vert,
     fragmentShader: frag,
-    uniforms: { ...uniforms, uStarLimit: { value: 6 } },
+    uniforms: { ...uniforms, uStarLimit: { value: 6 }, uStarPrecession: { value: precessionAngle(Date.now()) } },
     transparent: true,
     depthTest: false,
     depthWrite: false,
