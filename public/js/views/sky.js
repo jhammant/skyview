@@ -15,6 +15,7 @@ import { createStars, parseStars, STAR_CATALOGUE_LIMIT } from './sky/stars.js';
 import { createSatellites, MODE } from './sky/satellites.js';
 import { createOverlay, compassWord } from './sky/overlay.js';
 import { projectEnu } from './sky/glsl.js';
+import { showAssetWarning } from './asset-warning.js';
 
 const STAR_URL = new URL('../../assets/stars/bsc5.bin', import.meta.url);
 const CAMERA_GAIN_MAG = 4;           // a camera reaches about 4 magnitudes fainter than the eye
@@ -100,14 +101,27 @@ export function createSkyView(container, { store, fleet, view: startView, census
   scene.add(moonDisc.mesh);
   let stars = null;
   let disposed = false;
-  fetch(STAR_URL)
-    .then((r) => { if (!r.ok) throw new Error(`star catalogue: HTTP ${r.status}`); return r.arrayBuffer(); })
-    .then((buf) => {
-      if (disposed) return;
-      stars = createStars(U, parseStars(buf, store.get().timeMs));
-      if (!hideStars) scene.add(stars.points);
-    })
-    .catch((e) => console.error('sky view:', e));
+  let clearStarWarning = null;
+  function loadStars() {
+    fetch(STAR_URL)
+      .then((r) => { if (!r.ok) throw new Error(`star catalogue: HTTP ${r.status}`); return r.arrayBuffer(); })
+      .then((buf) => {
+        if (disposed) return;
+        stars = createStars(U, parseStars(buf, store.get().timeMs));
+        if (!hideStars) scene.add(stars.points);
+        clearStarWarning?.();
+        clearStarWarning = null;
+      })
+      .catch((e) => {
+        if (disposed) return;
+        console.warn('sky view:', e);
+        clearStarWarning = showAssetWarning(root, 'The star catalogue could not be loaded, so catalogue stars are missing.', () => {
+          clearStarWarning = null;
+          loadStars();
+        });
+      });
+  }
+  loadStars();
 
   // ---- per-frame scratch (no allocations in the frame loop)
   const obs = { up: [0, 0, 1], east: [1, 0, 0], north: [0, 1, 0] };
@@ -489,6 +503,7 @@ export function createSkyView(container, { store, fleet, view: startView, census
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
       overlay.dispose();
+      clearStarWarning?.();
       bg.dispose(); sats.dispose(); moonDisc.dispose(); stars?.dispose();
       renderer.dispose();
       root.remove();

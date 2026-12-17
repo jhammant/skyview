@@ -15,6 +15,7 @@ import { createSatellites, createComposite } from './globe/satellites.js';
 import { createObserver, createMarker } from './globe/observer.js';
 import { createStars } from './globe/stars.js';
 import { latLonToScene, sceneToLatLon, eciToSceneMatrix } from './globe/frames.js';
+import { showAssetWarning } from './asset-warning.js';
 
 const FOV = 40;
 const MIN_DIST = 1.12;   // ~765 km above the ground: inside the upper shells
@@ -94,7 +95,17 @@ export function createGlobeView(container, { store, fleet, textureTier, noHdr = 
 
   const stars = createStars();
   scene.add(stars.points);
-  const earth = createEarth(renderer, { small });
+  let clearEarthWarning = null;
+  const earth = createEarth(renderer, { small,
+    onError() {
+      if (clearEarthWarning) return;
+      clearEarthWarning = showAssetWarning(root, 'The Earth textures could not be loaded, so surface detail and city lights are missing.', () => {
+        clearEarthWarning = null;
+        earth.retry();
+      });
+    },
+    onReady() { clearEarthWarning?.(); clearEarthWarning = null; },
+  });
   scene.add(earth.group);
   const sats = createSatellites(fleet);
   satScene.add(earth.depthMesh, sats.points);
@@ -379,6 +390,7 @@ export function createGlobeView(container, { store, fleet, textureTier, noHdr = 
     canvas.removeEventListener('pointerup', onUp);
     canvas.removeEventListener('pointercancel', onCancel);
     canvas.removeEventListener('keydown', onKey);
+    clearEarthWarning?.();
     earth.dispose(); sats.dispose(); comp.dispose(); observer.dispose(); stars.dispose();
     debugMarkers.forEach((m) => m.dispose());
     if (rt) rt.dispose();

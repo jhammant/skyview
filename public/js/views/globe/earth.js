@@ -96,9 +96,9 @@ void main() {
 
 /**
  * @param {THREE.WebGLRenderer} renderer
- * @param {{ small: boolean }} opts  small = load the 2048 px tier
+ * @param {{ small: boolean, onError?: Function, onReady?: Function }} opts  small = load the 2048 px tier
  */
-export function createEarth(renderer, { small }) {
+export function createEarth(renderer, { small, onError, onReady }) {
   const group = new THREE.Group();
   const sun = { value: new THREE.Vector3(1, 0, 0) };
   const geo = new THREE.SphereGeometry(1, 160, 80);
@@ -133,15 +133,25 @@ export function createEarth(renderer, { small }) {
   const textures = [];
   let loaded = 0;
   let disposed = false;
+  const failed = new Map();
   function load(url, slot) {
+    failed.delete(slot);
     loader.load(new URL(url, import.meta.url).href, (t) => {
       if (disposed) { t.dispose(); return; }
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = maxAniso;
       textures.push(t);
       uniforms[slot].value = t;
-      if (++loaded === 2) uniforms.uHasTex.value = 1;
-    }, undefined, () => console.warn(`globe: could not load ${url}`));
+      if (++loaded === 2) {
+        uniforms.uHasTex.value = 1;
+        onReady?.();
+      }
+    }, undefined, () => {
+      if (disposed) return;
+      failed.set(slot, url);
+      console.warn(`globe: could not load ${url}`);
+      onError?.();
+    });
   }
   load(tier.day, 'uDay');
   load(tier.night, 'uNight');
@@ -150,6 +160,7 @@ export function createEarth(renderer, { small }) {
     group,
     depthMesh,
     sun: sun.value,
+    retry() { for (const [slot, url] of failed) load(url, slot); },
     dispose() {
       disposed = true;
       geo.dispose(); halo.geometry.dispose();

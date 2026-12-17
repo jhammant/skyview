@@ -6,7 +6,7 @@
 //            back from a 1x1 float target, to check the picture against evaluateSky
 
 import * as THREE from 'three';
-import { GLSL_ORBIT, MAX_CONSTELLATIONS } from '../../core/orbits.js';
+import { GLSL_ORBIT, MAX_CONSTELLATIONS, MAX_SHELLS } from '../../core/orbits.js';
 import { GLSL_BRIGHTNESS } from '../../core/brightness.js';
 import { GLSL_VIEW, GLSL_DOT, GLSL_DOT_FRAG, GLSL_SAT, GLSL_ORBIT_PREV } from './glsl.js';
 

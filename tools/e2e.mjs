@@ -161,7 +161,21 @@ export default async ({ open, evalJs, shot, sleep, logs, send }) => {
   await open(URL0 + 'about/', 1280, 900); await sleep(800);
   check('about page has a table per constellation', (await evalJs(`document.querySelectorAll('.con-table').length`)) >= 10);
 
-  const bad = logs.filter((l) => /^(error|EXCEPTION|log error)/.test(l));
+  // 10. Missing visual assets say what is absent and can be retried.
+  await send('Network.enable');
+  await send('Network.setBlockedURLs', { urls: ['*bsc5.bin', '*day-*.jpg', '*night-*.jpg'] });
+  const assetLogStart = logs.length;
+  await open(URL0, 1280, 900); await sleep(800);
+  check('sky: missing catalogue has a visible warning', /star catalogue/i.test(await text('#sky .asset-warning')));
+  check('globe: missing Earth textures have a visible warning', /Earth textures/i.test(await text('#globe .asset-warning')));
+  await send('Network.setBlockedURLs', { urls: [] });
+  await evalJs(`document.querySelector('#sky .asset-warning button')?.click()`);
+  await evalJs(`document.querySelector('#globe .asset-warning button')?.click()`);
+  await sleep(1500);
+  check('sky: retry clears the catalogue warning', (await evalJs(`document.querySelectorAll('#sky .asset-warning').length`)) === 0);
+  check('globe: retry clears the texture warning', (await evalJs(`document.querySelectorAll('#globe .asset-warning').length`)) === 0);
+
+  const bad = logs.filter((l, i) => /^(error|EXCEPTION|log error)/.test(l) && (i < assetLogStart || !/net::ERR_FAILED/.test(l)));
   check('no console errors or exceptions', bad.length === 0, bad.slice(0, 3).join(' ; '));
   console.log(failed ? `E2E FAILED: ${failed} check(s)` : 'E2E OK');
   if (failed) process.exitCode = 1;
