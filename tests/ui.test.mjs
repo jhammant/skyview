@@ -8,6 +8,7 @@ import { totals, brightnessAssumption } from '../public/js/ui/format.js';
 import { sunAltitudeDeg } from '../public/js/core/astro.js';
 import { buildFleet, evaluateSky } from '../public/js/core/orbits.js';
 import { CATALOGUE } from '../public/js/data/catalogue.js';
+import { nightNote } from '../public/js/ui/when.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b}±${tol}, got ${a}`);
 const MIN = 60000;
@@ -106,6 +107,35 @@ test('Tromsø: polar night in December, midnight sun in June', () => {
   assert.equal(summer.kind, 'midnight-sun');
   assert.equal(summer.sunset, null);
   assert.equal(summer.sunrise, null);
+});
+
+test('Tromsø: sunrise is detected on the first night after polar night', () => {
+  const before = nightEvents(69.6492, 18.9553, '2026-01-13');
+  assert.equal(before.kind, 'polar-night');
+  assert.equal(before.sunrise, null);
+  const first = nightEvents(69.6492, 18.9553, '2026-01-14');
+  assert.equal(first.kind, 'normal');
+  assert.equal(first.sunset, null);
+  near((first.sunrise - Date.UTC(2026, 0, 15, 10, 29)) / MIN, 0, 6, 'first sunrise');
+  assert.match(nightNote(first), /only just rises/);
+  const next = nightEvents(69.6492, 18.9553, '2026-01-15');
+  assert.ok(next.sunset < next.sunrise);
+});
+
+test('Tromsø: polar-night and midnight-sun boundaries retain their crossings', () => {
+  const cases = [
+    ['2026-11-26', true, true],
+    ['2026-11-27', false, false],
+    ['2026-05-17', true, true],
+    ['2026-05-18', false, false],
+    ['2026-07-24', false, false],
+    ['2026-07-25', true, true],
+  ];
+  for (const [night, sets, rises] of cases) {
+    const e = nightEvents(69.6492, 18.9553, night);
+    assert.equal(e.sunset != null, sets, `${night} sunset`);
+    assert.equal(e.sunrise != null, rises, `${night} sunrise`);
+  }
 });
 
 test('sun in words follows twilight bands and knows dusk from dawn', () => {

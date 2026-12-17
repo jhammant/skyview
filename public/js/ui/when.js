@@ -10,6 +10,14 @@ import { jumpToMoonPhase, moonIcon, moonWords, moonUpLayer } from './moon.js';
 const HOUR = 3600000;
 const SPEEDS = [[1, 'Real time'], [60, '1 min/s'], [600, '10 min/s']];
 
+export function nightNote(events) {
+  if (events.kind === 'midnight-sun') return 'The Sun does not set here on this night.';
+  if (events.kind === 'polar-night') return 'The Sun does not rise here on this date.';
+  if (events.sunset == null && events.sunrise != null) return 'The Sun only just rises here on this night.';
+  if (events.sunset != null && events.sunrise == null) return 'The Sun only just sets here on this night.';
+  return '';
+}
+
 export function mountWhen({ store }) {
   const date = document.getElementById('night-date');
   const slider = document.getElementById('time-slider');
@@ -77,9 +85,7 @@ export function mountWhen({ store }) {
     const noSet = events.sunset == null, noRise = events.sunrise == null;
     jumpBtns['after-sunset'].disabled = noSet;
     jumpBtns['before-sunrise'].disabled = noRise;
-    quickNote.textContent = events.kind === 'midnight-sun' ? 'The Sun does not set here on this night.'
-      : events.kind === 'polar-night' ? 'The Sun does not rise here on this date.'
-        : noSet || noRise ? 'The Sun only just sets here on this night.' : '';
+    quickNote.textContent = nightNote(events);
   }
 
   function renderControls(s) {
