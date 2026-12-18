@@ -37,8 +37,8 @@ export function orbitRates(altKm, incDeg) {
   return { n, raanDot, periodMin: TAU / n / 60 };
 }
 
-/** Prepare fleet metadata and attribute storage from the catalogue. */
-function prepareFleet(catalogue) {
+/** The controls only need shell metadata, available before the worker finishes. */
+export function fleetMetadata(catalogue) {
   const shells = [];
   const constellations = [];
   catalogue.forEach((c, ci) => {
@@ -63,10 +63,15 @@ function prepareFleet(catalogue) {
   if (shells.length > MAX_SHELLS) throw new Error(`too many shells (${shells.length} > ${MAX_SHELLS})`);
 
   const total = shells.reduce((a, s) => a + s.count, 0);
-  const attrs = new Float32Array(total * 4);
-  const shellStart = new Uint32Array(shells.length);
-  const shellCount = new Uint32Array(shells.length);
-  return { count: total, attrs, shells, constellations, shellStart, shellCount };
+  return { count: total, shells, constellations };
+}
+
+function prepareFleet(catalogue) {
+  const fleet = fleetMetadata(catalogue);
+  fleet.attrs = new Float32Array(fleet.count * 4);
+  fleet.shellStart = new Uint32Array(fleet.shells.length);
+  fleet.shellCount = new Uint32Array(fleet.shells.length);
+  return fleet;
 }
 
 function* fillShell(fleet, s, start) {
@@ -96,7 +101,7 @@ function* fillShell(fleet, s, start) {
     fleet.attrs[k * 4 + 2] = s.index;
     fleet.attrs[k * 4 + 3] = deploy;
     k++;
-    if (i % 8192 === 8191) yield;
+    if (k % 8192 === 0 && k < fleet.count) yield;
   }
 }
 
@@ -118,12 +123,16 @@ export function buildFleet(catalogue) {
   return fleet;
 }
 
-/** Build the same fleet without one long task, yielding between attribute chunks. */
-export async function buildFleetAsync(catalogue) {
+function yieldToPage() {
+  return globalThis.scheduler?.yield?.() ?? new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** Fallback for browsers without a worker. Chunks span shell boundaries. */
+export async function buildFleetAsync(catalogue, yieldTask = yieldToPage) {
   const fleet = prepareFleet(catalogue);
   let start = 0;
   for (const s of fleet.shells) {
-    for (const _ of fillShell(fleet, s, start)) await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const _ of fillShell(fleet, s, start)) await yieldTask();
     start += s.count;
   }
   return fleet;

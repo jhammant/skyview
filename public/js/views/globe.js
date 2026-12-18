@@ -98,11 +98,8 @@ export function createGlobeView(container, { store, fleet, textureTier, noHdr = 
   let clearEarthWarning = null;
   const earth = createEarth(renderer, { small,
     onError() {
-      if (clearEarthWarning) return;
-      clearEarthWarning = showAssetWarning(root, 'The Earth textures could not be loaded, so surface detail and city lights are missing.', () => {
-        clearEarthWarning = null;
-        earth.retry();
-      });
+      clearEarthWarning?.();
+      clearEarthWarning = showAssetWarning(root, 'Earth textures missing. No surface detail or city lights.', () => earth.retry());
     },
     onReady() { clearEarthWarning?.(); clearEarthWarning = null; },
   });

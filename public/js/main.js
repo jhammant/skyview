@@ -1,7 +1,7 @@
 // Page entry: builds the fleet once, restores the scene from the link (or the
 // default scene), starts the clock, mounts both views and wires the controls.
 import { CATALOGUE, CATALOGUE_AS_OF } from './data/catalogue.js';
-import { buildFleetAsync } from './core/orbits.js';
+import { fleetMetadata } from './core/orbits.js';
 import { createStore, startClock } from './core/state.js';
 import { decodeScene } from './ui/hash.js';
 import { toLocalSolar, nightEvents, nightfall } from './ui/time.js';
@@ -46,10 +46,10 @@ const asOf = document.getElementById('as-of');
 asOf.textContent = new Date(`${CATALOGUE_AS_OF}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 asOf.dateTime = CATALOGUE_AS_OF;
 
-const fleet = await buildFleetAsync(CATALOGUE);
+const counter = createCounter();
 startClock(store);
 
-const ctx = { store, fleet, counter: createCounter(fleet) };
+const ctx = { store, fleet: fleetMetadata(CATALOGUE), counter };
 const layout = mountLayout({ store });
 mountControls(ctx);
 mountWhen(ctx);
@@ -76,8 +76,8 @@ function note(container, text) {
 async function mountView(id, modulePath, factory) {
   const container = document.getElementById(id);
   try {
-    const mod = await import(modulePath);
-    const view = mod[factory](container, ctx);
+    const [mod, fleet] = await Promise.all([import(modulePath), counter.fleetReady]);
+    const view = mod[factory](container, { store, fleet });
     layout.register(id, view, container);
   } catch (err) {
     console.warn(`Skyview: the ${id} view could not start.`, err);

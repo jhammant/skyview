@@ -60,7 +60,8 @@ export function createSkyView(container, { store, fleet, view: startView, census
     width: 1, height: 1, dpr: 1, discR: 1,
     camR: [1, 0, 0], camU: [0, 0, 1], camF: [0, 1, 0], scale: [1, 1],
   };
-  let userSetLook = startView && (startView.az != null || startView.alt != null || startView.fov != null);
+  const hasLook = (v) => v && !v.auto && (v.az != null || v.alt != null || v.fov != null);
+  let userSetLook = hasLook(startView);
   if (startView?.az != null) view.az = +startView.az;
   if (startView?.alt != null) view.alt = +startView.alt;
   // the starting view may zoom past the reader's 30° limit, to inspect the Moon's disc (dev page)
@@ -116,10 +117,8 @@ export function createSkyView(container, { store, fleet, view: startView, census
       .catch((e) => {
         if (disposed) return;
         console.warn('sky view:', e);
-        clearStarWarning = showAssetWarning(root, 'The star catalogue could not be loaded, so catalogue stars are missing.', () => {
-          clearStarWarning = null;
-          loadStars();
-        });
+        clearStarWarning?.();
+        clearStarWarning = showAssetWarning(root, 'Star catalogue unavailable. Stars are missing.', loadStars);
       });
   }
   loadStars();
@@ -139,6 +138,10 @@ export function createSkyView(container, { store, fleet, view: startView, census
     obs.north[0] = -sl * ct; obs.north[1] = -sl * st; obs.north[2] = cl;
   }
 
+  function framing() {
+    return view.proj === 1 ? { proj: 'all' } : { proj: 'look', az: view.az, alt: view.alt, fov: view.fov };
+  }
+
   function faceDefault() {
     // Twilight: face where the Sun set or will rise. Otherwise face the equator.
     const s = store.get();
@@ -151,6 +154,9 @@ export function createSkyView(container, { store, fleet, view: startView, census
     if (alt < 0 && alt > -18) view.az = ((Math.atan2(e, n) / DEG) + 360) % 360;
     else view.az = s.lat >= 0 ? 180 : 0;
     view.alt = 25;
+    // Time can change without moving the camera. Save the actual bearing for
+    // sharing, but still choose a new default when the observer moves.
+    if (view.proj === 0) store.set({ skyView: { ...framing(), auto: true } });
   }
   if (!userSetLook) faceDefault();
 
@@ -179,8 +185,7 @@ export function createSkyView(container, { store, fleet, view: startView, census
   const overlay = createOverlay(root, canvas, view, () => {
     updateCamera();
     labelsDirty = true;
-    store.set({ skyView: view.proj === 1 ? { proj: 'all' }
-      : { proj: 'look', az: view.az, alt: view.alt, fov: view.fov } });
+    store.set({ skyView: framing() });
   });
 
   function resize() {
@@ -209,7 +214,7 @@ export function createSkyView(container, { store, fleet, view: startView, census
         if (v.az != null) view.az = +v.az;
         if (v.alt != null) view.alt = +v.alt;
         if (v.fov != null) view.fov = +v.fov;
-        userSetLook = v.az != null || v.alt != null || v.fov != null;
+        userSetLook = hasLook(v);
       } else {
         view.proj = 0; view.fov = 90; userSetLook = false;
         faceDefault();

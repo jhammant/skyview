@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sunEci, sunAltitudeDeg, gmst, DEG, subSolarPoint, precessionAngle } from '../public/js/core/astro.js';
-import { orbitRates, buildFleet, buildFleetAsync, shellAngles, satEci, sunlit, evaluateSky, activeCount, MAX_SHELLS } from '../public/js/core/orbits.js';
+import { orbitRates, buildFleet, buildFleetAsync, fleetMetadata, shellAngles, satEci, sunlit, evaluateSky, activeCount, MAX_SHELLS } from '../public/js/core/orbits.js';
 import { apparentMag, limitingMag, phaseFactor, airmass } from '../public/js/core/brightness.js';
 import { CATALOGUE } from '../public/js/data/catalogue.js';
 import { DEFAULT_STATE } from '../public/js/core/state.js';
@@ -54,11 +54,23 @@ test('long-exposure orbits can fetch all three shell arrays from a texture', () 
   assert.match(GLSL_ORBIT_PREV, /texelFetch\(uShells, ivec2\(i, 2\), 0\)/);
 });
 
-test('chunked fleet construction is identical to synchronous construction', async () => {
-  const catalogue = [{ id: 'x', name: 'x', color: [1, 1, 1], stdMag: { value: 6 },
-    shells: [{ altKm: 550, incDeg: 53, count: 20000, approved: 18000, inOrbit: 12000 }] }];
+test('controls can compute deployment totals without allocating satellite attributes', () => {
+  const metadata = fleetMetadata(CATALOGUE);
+  const approved = activeCount(metadata, { deploy: 1 });
+
+  assert.equal(metadata.attrs, undefined);
+  assert.equal(approved, CATALOGUE.flatMap((c) => c.shells).reduce((n, s) => n + (s.approved ?? 0), 0));
+});
+
+test('fallback construction yields every 8192 satellites even across small shells', async () => {
+  const shell = { altKm: 550, incDeg: 53, count: 5000, approved: 4500, inOrbit: 3000 };
+  const catalogue = [{ id: 'x', shells: [shell, shell, shell, shell] }];
   const sync = buildFleet(catalogue);
-  const asyncFleet = await buildFleetAsync(catalogue);
+  let yields = 0;
+
+  const asyncFleet = await buildFleetAsync(catalogue, () => { yields++; });
+
+  assert.equal(yields, 2);
   assert.deepEqual(asyncFleet, sync);
 });
 

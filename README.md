@@ -51,7 +51,9 @@ SKYVIEW_URL=http://127.0.0.1:4173/ node tools/cdp.mjs "$PWD/tools/e2e.mjs"
   parallax. Moonlight brightens the sky following Krisciunas & Schaefer (1991), evaluated overhead.
 - **What the eye can see.** A twilight curve gives the faintest visible star as the Sun sets, capped by how dark the
   site is and lowered by moonlight. Star counts come from the Yale Bright Star Catalogue.
-- **Counting.** A Web Worker runs the same maths on the CPU over every active satellite about twice a second.
+- **Startup and counting.** The controls use shell totals while a Web Worker builds the fleet. The worker sends a
+  copy to the views and counts every active satellite about twice a second. If workers are unavailable, the page
+  builds the fleet in small batches.
 
 The method page (`public/about/`, live at <https://skyview.hammantlabs.com/about/>) explains each step in more detail
 and lists every shell.
@@ -66,11 +68,15 @@ public/
   js/data/catalogue.js            the constellations: shells, counts, brightness, sources
   js/views/                       the globe and sky views (three.js, vendored in public/vendor/)
   js/ui/                          controls, live numbers, the shareable link (tested in tests/ui.test.mjs)
-  js/workers/counts.js            counts what is overhead off the main thread
+  js/workers/counts.js            builds the fleet and counts what is overhead off the main thread
 ```
 
-The scene lives in the URL hash, so a copied link opens the same place, time, satellites, settings and sky framing. The "Try these skies" links at the top of the page are built the same way, with their instants found by the
-sunset and Moon finders rather than typed in.
+The scene lives in the URL hash, so a copied link opens the same place, time, satellites, settings and sky framing.
+It keeps the direction on screen even if Skyview chose it automatically and you later changed the time.
+The "Try these skies" links use the same format, with their instants found by the sunset and Moon finders.
+
+If the star catalogue or Earth textures fail to load, the affected view shows a Retry button. The warning stays
+visible until the missing layer is restored.
 
 ## Where the numbers come from
 

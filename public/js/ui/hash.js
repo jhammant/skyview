@@ -103,11 +103,12 @@ export function decodeScene(hash) {
   }
   if (p.view === 'all') out.skyView = { proj: 'all' };
   else if (p.view) {
-    const [proj, az, alt, fov] = p.view.split(',');
-    const values = [Number(az), Number(alt), Number(fov)];
-    if (proj === 'look' && values.every(Number.isFinite)
-      && values[1] >= -10 && values[1] <= 89.5 && values[2] >= 30 && values[2] <= 120) {
-      out.skyView = { proj, az: ((values[0] % 360) + 360) % 360, alt: values[1], fov: values[2] };
+    const [proj, ...fields] = p.view.split(',');
+    if (proj === 'look' && fields.length === 3 && fields.every((field) => field.trim() !== '')) {
+      const [az, alt, fov] = fields.map(Number);
+      if (Number.isFinite(az) && alt >= -10 && alt <= 89.5 && fov >= 30 && fov <= 120) {
+        out.skyView = { proj, az: ((az % 360) + 360) % 360, alt, fov };
+      }
     }
   }
   if (!Object.keys(out).length) return null;

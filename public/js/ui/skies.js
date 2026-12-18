@@ -119,7 +119,8 @@ export function mountSkies({ store, counter }, { starsAboveHorizon, fmt }) {
   });
 
   const markCurrent = () => {
-    const h = location.hash;
+    // The view adds its automatic bearing after an example opens.
+    const h = store.get().skyView?.auto ? location.hash.split('&view=')[0] : location.hash;
     for (const it of items) {
       if (it.s.hash === h) it.a.setAttribute('aria-current', 'true'); else it.a.removeAttribute('aria-current');
     }

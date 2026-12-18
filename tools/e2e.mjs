@@ -10,7 +10,7 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  (' + detail + ')' : ''}`);
 }
 
-export default async ({ open, evalJs, shot, sleep, logs, send }) => {
+export default async ({ open, evalJs, shot, sleep, logs, send, preload }) => {
   const text = (sel) => evalJs(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? ''`);
   const fps = () => evalJs(`new Promise((res) => { const t = []; let last = performance.now();
     function f(now) { t.push(now - last); last = now; t.length < 180 ? requestAnimationFrame(f) : done(); }
@@ -96,6 +96,20 @@ export default async ({ open, evalJs, shot, sleep, logs, send }) => {
   check('share link reproduces sky framing', /(?:^#|&)view=all(?:&|$)/.test(hash)
     && await evalJs(`document.querySelectorAll('#sky .skv-proj button')[1].getAttribute('aria-pressed')`) === 'true', hash);
 
+  // An automatic bearing stays put when jumping from midnight to twilight.
+  await evalJs(`location.hash = '#at=51.5072,-0.1276&t=2026-12-19T00:00Z'`); await sleep(800);
+  const facing = await text('#sky .skv-n-facing');
+  const copied = await evalJs(`(() => {
+    let link;
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText(url) { link = url; } } });
+    document.querySelector('[data-jump="after-sunset"]').click();
+    document.querySelector('#copy-link').click();
+    return link;
+  })()`);
+  await open('about:blank'); await open(copied, 1600, 900);
+  check('copied automatic bearing survives a time jump and reload', /Facing S,/.test(facing) && copied.includes('t=2026-12-18T16:')
+    && copied.includes('&view=look,180,25,90') && await text('#sky .skv-n-facing') === facing);
+
   // 7b. Star precession follows a date change without reloading the catalogue.
   await open(URL0 + 'dev-sky.html?t=2026-01-01T00:00:00Z&paused=1', 1000, 700); await sleep(800);
   const p2026 = await evalJs(`window.__sky.sky.debug.stars()?.uniforms.uStarPrecession.value`);
@@ -176,15 +190,55 @@ export default async ({ open, evalJs, shot, sleep, logs, send }) => {
   await send('Network.enable');
   await send('Network.setBlockedURLs', { urls: ['*bsc5.bin', '*day-*.jpg', '*night-*.jpg'] });
   const assetLogStart = logs.length;
-  await open(URL0, 1280, 900); await sleep(800);
-  check('sky: missing catalogue has a visible warning', /star catalogue/i.test(await text('#sky .asset-warning')));
-  check('globe: missing Earth textures have a visible warning', /Earth textures/i.test(await text('#globe .asset-warning')));
+  // Exercise a control before the page receives its first fleet.
+  await preload(`window.Worker = class extends Worker {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener('message', ({ data }) => {
+        if (!data.fleet) return;
+        const slider = document.getElementById('deploy');
+        slider.value = '0';
+        slider.dispatchEvent(new Event('input'));
+        window.earlyTotal = document.getElementById('shown-num').textContent;
+      }, { once: true });
+    }
+  };`);
+  await open(URL0, 320, PH, true); await sleep(800);
+  check('deployment slider works before the fleet arrives', num(await evalJs('window.earlyTotal')) === shown0);
+  const below = (warning, control) => evalJs(`(() => {
+    const w = document.querySelector('${warning}')?.getBoundingClientRect();
+    const c = document.querySelector('${control}').getBoundingClientRect();
+    return w?.height > 0 && w.top >= c.bottom && w.bottom <= document.querySelector('#stage').getBoundingClientRect().bottom;
+  })()`);
+  check('phone: Earth warning leaves the view switch clear', /Earth textures/i.test(await text('#globe .asset-warning'))
+    && await below('#globe .asset-warning', '.switch'));
+  await tap('[data-view="sky"]');
+  check('phone: star warning leaves the projection buttons clear', /star catalogue/i.test(await text('#sky .asset-warning'))
+    && await below('#sky .asset-warning', '.skv-proj'));
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  // Observe the actual draw calls after retry, independent of the warning DOM.
+  await evalJs(`import(new URL('./vendor/three.module.js', location.href).href).then(({ Object3D }) => {
+    const original = Object3D.prototype.onAfterRender;
+    Object3D.prototype.onAfterRender = function(renderer, scene, camera, geometry, material, group) {
+      if (geometry?.attributes.aStar?.count > 0) window.starsDrawn = true;
+      const u = material?.uniforms;
+      if (u?.uHasTex?.value === 1 && u.uDay.value.image.width > 1 && u.uNight.value.image.width > 1) window.earthDrawn = true;
+      original.call(this, renderer, scene, camera, geometry, material, group);
+    };
+  })`);
+  const retry = () => evalJs(`(() => {
+    const buttons = [...document.querySelectorAll('.asset-warning button')];
+    buttons.forEach((button) => button.click());
+    return buttons.length === 2 && buttons.every((b) => b.isConnected && b.disabled && /Retrying/.test(b.textContent));
+  })()`);
+  check('both warnings stay visible while retries are pending', await retry());
+  await sleep(500);
+  check('a second failure re-enables both retries', await evalJs(`document.querySelectorAll('.asset-warning button:enabled').length === 2`));
   await send('Network.setBlockedURLs', { urls: [] });
-  await evalJs(`document.querySelector('#sky .asset-warning button')?.click()`);
-  await evalJs(`document.querySelector('#globe .asset-warning button')?.click()`);
+  await retry();
   await sleep(1500);
-  check('sky: retry clears the catalogue warning', (await evalJs(`document.querySelectorAll('#sky .asset-warning').length`)) === 0);
-  check('globe: retry clears the texture warning', (await evalJs(`document.querySelectorAll('#globe .asset-warning').length`)) === 0);
+  check('sky: retry draws catalogue stars and clears the warning', await evalJs(`window.starsDrawn && !document.querySelector('#sky .asset-warning')`));
+  check('globe: retry draws both Earth textures and clears the warning', await evalJs(`window.earthDrawn && !document.querySelector('#globe .asset-warning')`));
 
   const bad = logs.filter((l, i) => /^(error|EXCEPTION|log error)/.test(l) && (i < assetLogStart || !/net::ERR_FAILED/.test(l)));
   check('no console errors or exceptions', bad.length === 0, bad.slice(0, 3).join(' ; '));

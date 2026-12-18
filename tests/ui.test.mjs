@@ -10,6 +10,7 @@ import { buildFleet, evaluateSky } from '../public/js/core/orbits.js';
 import { CATALOGUE } from '../public/js/data/catalogue.js';
 import { nightNote } from '../public/js/ui/when.js';
 import { mountReadout } from '../public/js/ui/readout.js';
+import { createCounter } from '../public/js/ui/counter.js';
 import { createStore } from '../public/js/core/state.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b}±${tol}, got ${a}`);
@@ -46,6 +47,16 @@ test('hash: sky projection and camera framing survive a copied link', () => {
   assert.equal(decodeScene('#at=0,0&view=look,20,40,1000').skyView, undefined);
   assert.equal(decodeScene('#at=0,0&view=other').skyView, undefined);
   assert.equal(decodeScene('#at=0,0').skyView, undefined);
+});
+
+test('hash: look requires exactly three nonempty camera values', () => {
+  const invalid = ['look,,,90', 'look, ,25,90', 'look,180,,90', 'look,180,25', 'look,180,25,90,', 'look,180,25,90,1'];
+  for (const view of invalid) {
+    const scene = decodeScene(`#at=0,0&view=${view}`);
+    assert.equal(scene.skyView, undefined, view);
+    assert.equal(scene.lat, 0);
+  }
+  assert.deepEqual(decodeScene('#view=look,0,0,90').skyView, { proj: 'look', az: 0, alt: 0, fov: 90 });
 });
 
 test('hash: time keeps its seconds, and drops them when zero', () => {
@@ -137,6 +148,15 @@ test('Tromsø: sunrise is detected on the first night after polar night', () => 
   assert.ok(next.sunset < next.sunrise);
 });
 
+test('a brief rise after noon does not send the before-sunrise jump to the previous night', () => {
+  const night = '2026-01-07';
+  const { sunset, sunrise } = nightEvents(68.5, 0, night);
+
+  near((sunset - Date.UTC(2026, 0, 7, 12, 11)) / MIN, 0, 1, 'sunset');
+  near((sunrise - Date.UTC(2026, 0, 8, 11, 40)) / MIN, 0, 1, 'following sunrise');
+  assert.equal(nightOf(sunrise - 60 * MIN, 0).night, night);
+});
+
 test('Tromsø: polar-night and midnight-sun boundaries retain their crossings', () => {
   const cases = [
     ['2026-11-26', true, true],
@@ -172,11 +192,13 @@ test('totals and brightness assumptions come from the catalogue', () => {
   assert.deepEqual(brightnessAssumption({ stdMag: { note: '' }, stdMagRange: [7, 4] }).range, [4, 7]);
 });
 
-test('the counts worker gives the same numbers as evaluateSky for a fixed scene', async () => {
+test('the worker transfers the render fleet on startup and keeps a working copy for counts', async (t) => {
   // Arrange: stand in for the worker global, then load the real worker file.
   const replies = [];
-  globalThis.self = { postMessage: (m) => replies.push(m) };
+  globalThis.self = { postMessage: (m, transfer) => replies.push(structuredClone(m, { transfer })) };
+  t.after(() => { delete globalThis.self; });
   await import('../public/js/workers/counts.js');
+  const initial = replies.shift();
   const state = {
     timeMs: Date.UTC(2026, 11, 11, 17, 0), lat: 51.5072, lon: -0.1276, deploy: 1, darkLimit: 6,
     enabled: { leo: false }, magOverride: { starmind: 5 },
@@ -184,12 +206,56 @@ test('the counts worker gives the same numbers as evaluateSky for a fixed scene'
   // Act
   globalThis.self.onmessage({ data: { id: 7, state } });
   // Assert
-  const direct = evaluateSky(buildFleet(CATALOGUE), state);
+  const directFleet = buildFleet(CATALOGUE);
+  const direct = evaluateSky(directFleet, state);
+  assert.deepEqual(initial.fleet, directFleet);
   assert.equal(replies.length, 1);
   assert.equal(replies[0].id, 7);
   assert.deepEqual(replies[0].result, direct);
   assert.ok(direct.above > 0);
-  delete globalThis.self;
+});
+
+test('a worker startup message does not consume a pending count or start a second one', async (t) => {
+  const requests = [];
+  let worker;
+  globalThis.Worker = class {
+    constructor() { worker = this; }
+    postMessage(job) { requests.push(job); }
+  };
+  t.after(() => { delete globalThis.Worker; });
+  const counter = createCounter();
+  const first = counter.count({ deploy: 0 });
+  const second = counter.count({ deploy: 1 });
+  const fleet = buildFleet([]);
+
+  worker.onmessage({ data: { fleet } });
+
+  assert.equal(await counter.fleetReady, fleet);
+  assert.equal(requests.length, 1);
+  worker.onmessage({ data: { id: requests[0].id, result: 42 } });
+  assert.equal(await first, 42);
+  assert.equal(requests.length, 2);
+  worker.onmessage({ data: { id: requests[1].id, result: 84 } });
+  assert.equal(await second, 84);
+});
+
+test('if the worker cannot start, the view and pending count use the fallback fleet', async (t) => {
+  let worker;
+  globalThis.Worker = class {
+    constructor() { worker = this; }
+    postMessage() {}
+    terminate() {}
+  };
+  t.after(() => { delete globalThis.Worker; });
+  const counter = createCounter();
+  const state = createStore({ deploy: 0, playing: false }).get();
+  const count = counter.count(state);
+
+  worker.onerror({});
+
+  const fleet = await counter.fleetReady;
+  assert.ok(fleet.attrs.length > 0);
+  assert.deepEqual(await count, evaluateSky(fleet, state));
 });
 
 // ---- The Moon ----
