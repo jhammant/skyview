@@ -1,7 +1,7 @@
 // One counts worker for the whole page, used by the live readout and by the
 // "Try these skies" links. Jobs run one at a time; live jobs jump the queue.
-// If a module worker cannot start, the same core function runs on the page.
-import { buildFleetAsync, evaluateSky } from '../core/orbits.js';
+// If a module worker cannot start, the same count runs on the page in short steps.
+import { buildFleetAsync, evaluateSkyAsync } from '../core/orbits.js';
 import { CATALOGUE } from '../data/catalogue.js';
 
 export function createCounter() {
@@ -12,7 +12,7 @@ export function createCounter() {
   let current = null, seq = 0;
 
   async function fallback(job) {
-    try { job.resolve(evaluateSky(await fleetReady, job.state)); } catch (err) { job.reject(err); }
+    try { job.resolve(await evaluateSkyAsync(await fleetReady, job.state)); } catch (err) { job.reject(err); }
   }
 
   function pump() {

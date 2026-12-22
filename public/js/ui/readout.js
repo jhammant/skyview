@@ -52,6 +52,9 @@ export function mountReadout({ store, fleet, counter }) {
   }
 
   function show(r, s) {
+    // The place changed while this was being counted: a recount is already on its way.
+    const now = store.get();
+    if (now.lat !== s.lat || now.lon !== s.lon) return;
     const stars = starsAboveHorizon(r.limitMag);
     foAbove.textContent = fmt(r.above);
     foSats.textContent = fmt(r.visible);

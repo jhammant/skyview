@@ -10,6 +10,7 @@ import { buildFleet, evaluateSky } from '../public/js/core/orbits.js';
 import { CATALOGUE } from '../public/js/data/catalogue.js';
 import { nightNote } from '../public/js/ui/when.js';
 import { mountReadout } from '../public/js/ui/readout.js';
+import { mountShare } from '../public/js/ui/share.js';
 import { createCounter } from '../public/js/ui/counter.js';
 import { createStore } from '../public/js/core/state.js';
 
@@ -266,6 +267,14 @@ test('if the worker cannot start, the view and pending count use the fallback fl
   const fleet = await counter.fleetReady;
   assert.ok(fleet.attrs.length > 0);
   assert.deepEqual(await count, evaluateSky(fleet, state));
+
+  // Each count also lets the page breathe instead of running in one block.
+  const oldScheduler = globalThis.scheduler;
+  t.after(() => { globalThis.scheduler = oldScheduler; });
+  let pauses = 0;
+  globalThis.scheduler = { yield: async () => { pauses++; } };
+  await counter.count(state);
+  assert.ok(pauses > 5, `${pauses} pauses`);
 });
 
 // ---- The Moon ----
@@ -377,6 +386,64 @@ test('readout waits for its first worker count instead of counting on the main t
     globalThis.document = oldDocument;
     globalThis.setInterval = oldSetInterval;
   }
+});
+
+test('a count for the place the reader has left is not shown under the new place', async () => {
+  const ids = ['lede', 'fo-above', 'fo-sats', 'fo-stars', 'fo-ratio', 'breakdown', 'sunstate', 'sky-sub', 'note-place', 'note-when'];
+  const elements = Object.fromEntries(ids.map((id) => [id, { textContent: '', innerHTML: '' }]));
+  const oldDocument = globalThis.document, oldSetInterval = globalThis.setInterval;
+  globalThis.document = { getElementById: (id) => elements[id] };
+  globalThis.setInterval = () => 0;
+  const jobs = [];
+  const counter = { count: (state) => new Promise((resolve) => { jobs.push({ state, resolve }); }) };
+  const result = { above: 12, aboveSunlit: 8, visible: 3, brightestMag: 2.5, limitMag: 6, moon: null };
+  const settle = () => new Promise((r) => setImmediate(r));
+  try {
+    const store = createStore({ playing: false });
+    mountReadout({ store, fleet: buildFleet([]), counter });
+    store.set({ lat: -33.8688, lon: 151.2093, placeName: 'Sydney' });
+
+    jobs[0].resolve(result);
+    await settle();
+    assert.equal(elements['note-place'].textContent, 'Sydney');
+    assert.equal(elements['fo-sats'].textContent, '…');
+
+    assert.equal(jobs.length, 2);
+    assert.equal(jobs[1].state.lat, -33.8688);
+    jobs[1].resolve({ ...result, visible: 5 });
+    await settle();
+    assert.equal(elements['fo-sats'].textContent, '5');
+  } finally {
+    globalThis.document = oldDocument;
+    globalThis.setInterval = oldSetInterval;
+  }
+});
+
+test('opening a link or example without sky framing keeps the projection the reader chose', (t) => {
+  // Arrange: just enough page for the share module.
+  const names = ['document', 'location', 'history', 'addEventListener', 'setInterval', 'setTimeout'];
+  const old = Object.fromEntries(names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)]));
+  t.after(() => names.forEach((n) => {
+    if (old[n]) Object.defineProperty(globalThis, n, old[n]); else delete globalThis[n];
+  }));
+  let hashchange;
+  const stubs = {
+    document: { getElementById: () => ({ addEventListener() {} }) },
+    location: { hash: '' },
+    history: { replaceState: (a, b, hash) => { stubs.location.hash = hash; } },
+    addEventListener: (type, f) => { hashchange = f; },
+    setInterval: () => 0, setTimeout: () => 0,
+  };
+  for (const n of names) Object.defineProperty(globalThis, n, { value: stubs[n], configurable: true, writable: true });
+  const store = createStore({ playing: false, skyView: { proj: 'all' } });
+  mountShare({ store });
+  const open = (hash) => { stubs.location.hash = hash; hashchange(); return store.get().skyView; };
+
+  // Act and assert
+  assert.deepEqual(open('#at=-0.1807,-78.4678&place=Quito&t=2026-12-19T00:00Z'), { proj: 'all' });
+  assert.equal(store.get().placeName, 'Quito');
+  assert.deepEqual(open('#at=0,0&view=look,20,30,50'), { proj: 'look', az: 20, alt: 30, fov: 50 });
+  assert.deepEqual(open('#at=10,10'), { proj: 'look', fov: 50 });
 });
 
 test('the count sentence names the Moon only when moonlight sets the limit', () => {

@@ -204,6 +204,8 @@ export function sunlit(r, sun) {
   return px * px + py * py + pz * pz > 1 ? 1 : 0;
 }
 
+const COUNT_CHUNK = 65536; // satellites between pauses when counting on the page: a few milliseconds
+
 /**
  * Count what an observer has overhead right now. Exact (every active satellite),
  * ~50 ms for a million; run it in a Web Worker or throttle it.
@@ -215,7 +217,22 @@ export function sunlit(r, sun) {
  *               pollution and moonlight)
  *   moon        moonInfo() for this observer and instant
  */
-export function evaluateSky(fleet, state, { minAltDeg = 0 } = {}) {
+export function evaluateSky(fleet, state, options) {
+  const count = countSky(fleet, state, options);
+  let step = count.next();
+  while (!step.done) step = count.next();
+  return step.value;
+}
+
+/** evaluateSky in short steps, for browsers without a worker. `state` must not change meanwhile. */
+export async function evaluateSkyAsync(fleet, state, options, yieldTask = yieldToPage) {
+  const count = countSky(fleet, state, options);
+  let step = count.next();
+  while (!step.done) { await yieldTask(); step = count.next(); }
+  return step.value;
+}
+
+function* countSky(fleet, state, { minAltDeg = 0 } = {}) {
   const { timeMs, lat, lon, deploy } = state;
   const obs = observerEci(lat, lon, timeMs);
   const sun = sunEci(timeMs);
@@ -237,6 +254,7 @@ export function evaluateSky(fleet, state, { minAltDeg = 0 } = {}) {
     const cosMax = 1 / R;
     const end = fleet.shellStart[s.index] + fleet.shellCount[s.index];
     for (let i = fleet.shellStart[s.index]; i < end; i++) {
+      if ((i + 1) % COUNT_CHUNK === 0) yield;
       if (A[i * 4 + 3] > deploy) continue;
       active++;
       const raan = A[i * 4] + raanShift, u = A[i * 4 + 1] + phase;

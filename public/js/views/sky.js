@@ -43,8 +43,7 @@ export function twilightWord(sunAltDeg) {
 
 export function createSkyView(container, { store, fleet, view: startView, census: wantCensus, hideStars } = {}) {
   // A starting view with its own framing (the dev page) stays put when the observer moves.
-  const hasLook = (v) => v && (v.az != null || v.alt != null || v.fov != null);
-  const fixedLook = hasLook(startView);
+  const fixedLook = startView != null && (startView.az != null || startView.alt != null || startView.fov != null);
   startView ??= store.get().skyView;
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
   const root = document.createElement('div');
@@ -161,7 +160,7 @@ export function createSkyView(container, { store, fleet, view: startView, census
     // Time can change without moving the camera, so save the actual bearing for sharing.
     if (view.proj === 0) store.set({ skyView: framing() });
   }
-  if (!hasLook(startView)) faceDefault();
+  if (startView?.az == null && !fixedLook) faceDefault();
 
   function updateCamera() {
     const w = view.width, h = view.height;
@@ -210,23 +209,19 @@ export function createSkyView(container, { store, fleet, view: startView, census
   resize();
 
   const unsub = store.subscribe((s, patch) => {
-    if ('skyView' in patch) {
-      const v = patch.skyView;
-      if (v) {
-        view.proj = v.proj === 'all' ? 1 : 0;
-        if (v.az != null) view.az = +v.az;
-        if (v.alt != null) view.alt = +v.alt;
-        if (v.fov != null) view.fov = +v.fov;
-      } else {
-        view.proj = 0; view.fov = 90;
-        faceDefault();
-      }
-      updateCamera(); overlay.syncButtons(); labelsDirty = true;
-    } else if (('lat' in patch || 'lon' in patch) && !fixedLook) {
-      // A new place without its own framing: face where its satellites are, even if this
-      // page came from a link that carried a bearing.
-      faceDefault(); updateCamera(); labelsDirty = true;
+    const v = patch.skyView;
+    const moved = 'lat' in patch || 'lon' in patch;
+    if (!v && !moved) return;
+    if (v) {
+      view.proj = v.proj === 'all' ? 1 : 0;
+      if (v.az != null) view.az = +v.az;
+      if (v.alt != null) view.alt = +v.alt;
+      if (v.fov != null) view.fov = +v.fov;
     }
+    // A new place without its own bearing: face where its satellites are, even if this
+    // page came from a link that carried one.
+    if (moved && v?.az == null && !fixedLook) faceDefault();
+    updateCamera(); overlay.syncButtons(); labelsDirty = true;
   });
 
   // ---- camera trails (exposure mode)
@@ -542,6 +537,6 @@ export function createSkyView(container, { store, fleet, view: startView, census
       root.remove();
     },
     /** For tests and the dev page. */
-    debug: { renderer, view, stars: () => stars, census: () => sats.census(renderer, camera, eyeLimit), moon: debugMoon },
+    debug: { renderer, view, stars: () => stars, trail: () => sats.trail, census: () => sats.census(renderer, camera, eyeLimit), moon: debugMoon },
   };
 }

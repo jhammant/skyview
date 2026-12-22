@@ -97,6 +97,7 @@ export default async ({ open, evalJs, shot, sleep, logs, send, preload }) => {
     && await evalJs(`document.querySelectorAll('#sky .skv-proj button')[1].getAttribute('aria-pressed')`) === 'true', hash);
 
   // An automatic bearing stays put when jumping from midnight to twilight.
+  await evalJs(`document.querySelectorAll('#sky .skv-proj button')[0].click()`);   // the link above opened Whole sky
   await evalJs(`location.hash = '#at=51.5072,-0.1276&t=2026-12-19T00:00Z'`); await sleep(800);
   const facing = await text('#sky .skv-n-facing');
   const copied = await evalJs(`(() => {
@@ -117,6 +118,38 @@ export default async ({ open, evalJs, shot, sleep, logs, send, preload }) => {
   const moved = await text('#sky .skv-n-facing');
   check('choosing a place after opening a link faces its default direction', /Facing S,/.test(opened) && /Facing N,/.test(moved), `${opened} -> ${moved}`);
 
+  // The same choice made before the sky view has loaded: click as the fleet arrives, ahead of the views.
+  const early = await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.Worker = class extends Worker {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener('message', ({ data }) => {
+        if (!data.fleet) return;
+        window.skyLoadedAtClick = !!document.querySelector('#sky canvas');
+        [...document.querySelectorAll('#places button')].find((b) => b.textContent.trim() === 'Sydney').click();
+      }, { once: true });
+    }
+  };` });
+  await open('about:blank'); await open(URL0 + '#at=51.5072,-0.1276&place=London&t=2026-12-19T00:00Z&d=1&mode=eye&sky=rural&view=look,180,25,90', 1600, 900);
+  const earlyFacing = await text('#sky .skv-n-facing'), earlyHash = await evalJs('location.hash');
+  check('a place chosen before the sky loads faces its default direction, in the view and in the link',
+    await evalJs('window.skyLoadedAtClick') === false && /Facing N,/.test(earlyFacing)
+    && earlyHash.includes('place=Sydney') && earlyHash.includes('&view=look,0,25,90'), `${earlyFacing} ${earlyHash}`);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: early.result.identifier });
+
+  // Whole sky is the reader's choice: a new place or an example keeps it, and looking around again faces the default.
+  await open('about:blank'); await open(URL0 + '#at=51.5072,-0.1276&t=2026-12-19T00:00Z&view=look,90,25,60', 1600, 900);
+  const wholeSky = () => evalJs(`document.querySelectorAll('#sky .skv-proj button')[1].getAttribute('aria-pressed')`);
+  const project = (i) => evalJs(`document.querySelectorAll('#sky .skv-proj button')[${i}].click()`);
+  await project(1); await project(0); await sleep(400);
+  const kept = await text('#sky .skv-n-facing');
+  check('switching to Whole sky and back keeps the bearing', /Facing E,/.test(kept), kept);
+  await project(1);
+  await evalJs(`document.querySelector('.sky-link').click()`); await sleep(800);
+  const afterExample = await wholeSky();
+  await clickText('#places', 'Sydney'); await sleep(800);
+  check('an example and a new place keep Whole sky', afterExample === 'true' && await wholeSky() === 'true'
+    && (await evalJs('location.hash')).endsWith('&view=all'), await evalJs('location.hash'));
+
   // Nightfall in London on this night, a hair before the Sun reaches 18° down.
   await open('about:blank'); await open(URL0 + '#at=51.5072,-0.1276&t=2026-12-22T17:58:02Z', 1600, 900);
   const nightfallFacing = await text('#sky .skv-n-facing');
@@ -136,6 +169,26 @@ export default async ({ open, evalJs, shot, sleep, logs, send, preload }) => {
   const p2126 = await evalJs(`window.__sky.sky.debug.stars()?.uniforms.uStarPrecession.value`);
   check('stars follow the selected date', Number.isFinite(p2026) && Number.isFinite(p2126) && Math.abs(p2126 - p2026) > 0.02,
     `${p2026} -> ${p2126} radians`);
+
+  // 7c. Long exposure draws trails: read back the trail buffer itself. Trails need every row of the shell
+  // texture (this instant's orbits, brightness and switches, and the previous instant's orbits).
+  await open(URL0 + 'dev-sky.html?t=2026-12-11T17:55:00Z&lat=51.5&lon=-0.13&mode=exposure&paused=1', 1000, 700); await sleep(800);
+  const trailPixels = (enabled) => evalJs(`(async () => {
+    const { store, sky } = window.__sky;
+    const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); };
+    store.set({ enabled: ${enabled} }); await frames(3);   // a change of constellations clears the exposure
+    for (let i = 0; i < 6; i++) { store.set({ timeMs: store.get().timeMs + 10000 }); await frames(2); }
+    const { half, rts: [rt] } = sky.debug.trail();
+    const px = half ? new Uint16Array(rt.width * rt.height * 4) : new Uint8Array(rt.width * rt.height * 4);
+    sky.debug.renderer.readRenderTargetPixels(rt, 0, 0, rt.width, rt.height, px);
+    let lit = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] > 0) lit++;
+    return lit;
+  })()`);
+  const allOff = `Object.fromEntries(window.__sky.fleet.constellations.map((c) => [c.id, false]))`;
+  const trailsOn = await trailPixels('{}'), trailsOff = await trailPixels(allOff);
+  check('long exposure draws trails, and none with every constellation off', trailsOn > 1000 && trailsOff === 0,
+    `${trailsOn} lit pixels, ${trailsOff} when off`);
 
   // 8. Phone: one app screen. One view at a time, and every control in a tabbed
   //    sheet with the picture still in sight. 390 x 664 is an iPhone with Safari's bars showing.
