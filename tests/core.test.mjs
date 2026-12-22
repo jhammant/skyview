@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sunEci, sunAltitudeDeg, gmst, DEG, subSolarPoint } from '../public/js/core/astro.js';
-import { orbitRates, buildFleet, shellAngles, satEci, sunlit, evaluateSky, activeCount, MAX_SHELLS } from '../public/js/core/orbits.js';
+import { sunEci, sunAltitudeDeg, gmst, DEG, subSolarPoint, precessionAngle } from '../public/js/core/astro.js';
+import { orbitRates, buildFleet, buildFleetAsync, fleetMetadata, shellAngles, satEci, sunlit, evaluateSky, evaluateSkyAsync, activeCount, MAX_SHELLS } from '../public/js/core/orbits.js';
 import { apparentMag, limitingMag, phaseFactor, airmass } from '../public/js/core/brightness.js';
 import { CATALOGUE } from '../public/js/data/catalogue.js';
-import { DEFAULT_STATE } from '../public/js/core/state.js';
+import { createStore, DEFAULT_STATE } from '../public/js/core/state.js';
+import { GLSL_ORBIT } from '../public/js/core/orbits.js';
+import { GLSL_ORBIT_PREV } from '../public/js/views/sky/glsl.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b}±${tol}, got ${a}`);
 
@@ -31,12 +33,80 @@ test('GMST at J2000 epoch is 280.46°', () => {
   near(gmst(Date.UTC(2000, 0, 1, 12)) / DEG, 280.46, 0.01);
 });
 
+test('star precession follows the selected date from J2000', () => {
+  assert.equal(precessionAngle(Date.UTC(2000, 0, 1, 12)), 0);
+  const from2026 = precessionAngle(Date.UTC(2026, 0, 1));
+  const from2126 = precessionAngle(Date.UTC(2126, 0, 1));
+  near((from2126 - from2026) / DEG, 100 * 50.29 / 3600, 0.001);
+});
+
 test('fleet has one record per satellite, within shader limits', () => {
   const fleet = buildFleet(CATALOGUE);
   const total = CATALOGUE.flatMap((c) => c.shells).reduce((a, s) => a + s.count, 0);
   assert.equal(fleet.count, total);
   assert.equal(fleet.attrs.length, total * 4);
   assert.ok(fleet.shells.length <= MAX_SHELLS);
+});
+
+test('long-exposure orbits can fetch all three shell arrays from a texture', () => {
+  assert.match(GLSL_ORBIT, /#ifdef SKY_SHELL_TEXTURE/);
+  assert.match(GLSL_ORBIT, /uniform sampler2D uShells/);
+  assert.match(GLSL_ORBIT_PREV, /texelFetch\(uShells, ivec2\(i, 2\), 0\)/);
+});
+
+test('counting on the page pauses between steps and gives the same numbers as counting in one go', async () => {
+  const shell = { altKm: 550, incDeg: 53, count: 50000, approved: 45000, inOrbit: 30000 };
+  const fleet = buildFleet([{ id: 'x', stdMag: { value: 5 }, shells: [shell, shell, shell, shell] }]);
+  const state = { ...DEFAULT_STATE, timeMs: Date.UTC(2026, 11, 11, 17) };
+  let pauses = 0;
+
+  const stepped = await evaluateSkyAsync(fleet, state, {}, () => { pauses++; });
+
+  assert.equal(pauses, 3); // 200,000 satellites, across small shells
+  assert.deepEqual(stepped, evaluateSky(fleet, state));
+  assert.ok(stepped.above > 0);
+});
+
+test('a new place drops the old bearing from the store, whether or not the sky view has loaded', () => {
+  const look = { proj: 'look', az: 180, alt: 25, fov: 40 };
+  const sydney = { lat: -33.8688, lon: 151.2093, placeName: 'Sydney' };
+  const store = createStore({ skyView: look });
+
+  store.set({ timeMs: 0 });
+  assert.deepEqual(store.get().skyView, look, 'a new time keeps the bearing');
+
+  let seen;
+  store.subscribe((s, patch) => { seen = patch; });
+  store.set(sydney);
+  assert.deepEqual(store.get().skyView, { proj: 'look', fov: 40 }, 'the zoom stays');
+  assert.deepEqual(seen.skyView, { proj: 'look', fov: 40 }, 'views hear about it');
+
+  store.set({ skyView: { proj: 'all' } });
+  store.set({ lat: 0 });
+  assert.deepEqual(store.get().skyView, { proj: 'all' }, 'the projection stays');
+
+  store.set({ ...sydney, skyView: look });
+  assert.deepEqual(store.get().skyView, look, 'a link that carries its own framing wins');
+});
+
+test('controls can compute deployment totals without allocating satellite attributes', () => {
+  const metadata = fleetMetadata(CATALOGUE);
+  const approved = activeCount(metadata, { deploy: 1 });
+
+  assert.equal(metadata.attrs, undefined);
+  assert.equal(approved, CATALOGUE.flatMap((c) => c.shells).reduce((n, s) => n + (s.approved ?? 0), 0));
+});
+
+test('fallback construction yields every 8192 satellites even across small shells', async () => {
+  const shell = { altKm: 550, incDeg: 53, count: 5000, approved: 4500, inOrbit: 3000 };
+  const catalogue = [{ id: 'x', shells: [shell, shell, shell, shell] }];
+  const sync = buildFleet(catalogue);
+  let yields = 0;
+
+  const asyncFleet = await buildFleetAsync(catalogue, () => { yields++; });
+
+  assert.equal(yields, 2);
+  assert.deepEqual(asyncFleet, sync);
 });
 
 test('deployment stages add up: today, approved, filed', () => {

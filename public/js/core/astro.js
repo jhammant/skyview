@@ -18,6 +18,12 @@ export function julianDate(ms) {
   return ms / 86400000 + 2440587.5;
 }
 
+/** General precession in ecliptic longitude from J2000, in radians. */
+export function precessionAngle(ms) {
+  const years = (julianDate(ms) - 2451545.0) / 365.25;
+  return (50.29 / 3600) * years * DEG;
+}
+
 /** Greenwich mean sidereal time, radians, 0..2π. */
 export function gmst(ms) {
   const d = julianDate(ms) - 2451545.0;

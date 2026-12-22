@@ -52,6 +52,9 @@ export function mountReadout({ store, fleet, counter }) {
   }
 
   function show(r, s) {
+    // The place changed while this was being counted: a recount is already on its way.
+    const now = store.get();
+    if (now.lat !== s.lat || now.lon !== s.lon) return;
     const stars = starsAboveHorizon(r.limitMag);
     foAbove.textContent = fmt(r.above);
     foSats.textContent = fmt(r.visible);
@@ -81,11 +84,9 @@ export function mountReadout({ store, fleet, counter }) {
     if (FIELDS.some((k) => k in p) || 'playing' in p) { dirty = true; request(true); }
   });
   setInterval(() => request(false), 500);
-  // The first numbers are counted here so they appear with the page; the worker
-  // (which builds its own fleet first) takes over from the next update.
-  const first = snapshot();
-  show(counter.now(first), first);
-  dirty = false;
+  foAbove.textContent = foSats.textContent = foStars.textContent = '…';
+  foRatio.textContent = 'Counting the visible sky…';
+  request(true);
 }
 
 /** One or two words for how dark it is, for the small label over the picture on a phone. */

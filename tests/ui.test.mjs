@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeScene, decodeScene } from '../public/js/ui/hash.js';
+import { encodeScene, decodeScene, withoutView } from '../public/js/ui/hash.js';
 import {
   toLocalSolar, fromLocalSolar, nightOf, fromNight, nightEvents, sunInWords, nightGradient, addDays, parseDate, SUNSET_ALT,
 } from '../public/js/ui/time.js';
@@ -8,6 +8,11 @@ import { totals, brightnessAssumption } from '../public/js/ui/format.js';
 import { sunAltitudeDeg } from '../public/js/core/astro.js';
 import { buildFleet, evaluateSky } from '../public/js/core/orbits.js';
 import { CATALOGUE } from '../public/js/data/catalogue.js';
+import { nightNote } from '../public/js/ui/when.js';
+import { mountReadout } from '../public/js/ui/readout.js';
+import { mountShare } from '../public/js/ui/share.js';
+import { createCounter } from '../public/js/ui/counter.js';
+import { createStore } from '../public/js/core/state.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b}±${tol}, got ${a}`);
 const MIN = 60000;
@@ -30,6 +35,39 @@ test('hash: a scene survives encode then decode', () => {
   assert.equal(back.skyMode, 'exposure');
   assert.equal(back.darkLimit, 6.8);
   assert.deepEqual(back.magOverride, { ast: 3.25, starmind: 4.5 });
+});
+
+test('hash: sky projection and camera framing survive a copied link', () => {
+  const state = { lat: 51.5, lon: 0, timeMs: 0, deploy: 1, enabled: {}, skyMode: 'eye', darkLimit: 6, magOverride: {},
+    skyView: { proj: 'look', az: 271.25, alt: 42.5, fov: 55 } };
+  const hash = encodeScene(state);
+  assert.match(hash, /&view=look,271.25,42.5,55(?:&|$)/);
+  assert.deepEqual(decodeScene(hash).skyView, state.skyView);
+  assert.deepEqual(decodeScene(encodeScene({ ...state, skyView: { proj: 'all' } })).skyView, { proj: 'all' });
+  assert.equal(decodeScene('#at=0,0&view=look,20,100,50').skyView, undefined);
+  assert.equal(decodeScene('#at=0,0&view=look,20,40,1000').skyView, undefined);
+  assert.equal(decodeScene('#at=0,0&view=other').skyView, undefined);
+  assert.equal(decodeScene('#at=0,0').skyView, undefined);
+});
+
+test('hash: an example is still recognised once the sky view has added its bearing', () => {
+  for (const s of buildSkies(Date.UTC(2026, 11, 22, 12))) {
+    const opened = encodeScene({ ...s.state, skyView: { proj: 'look', az: 180, alt: 25, fov: 90 } });
+    assert.notEqual(opened, s.hash);
+    assert.equal(withoutView(opened), s.hash);
+    assert.equal(withoutView(encodeScene({ ...s.state, skyView: { proj: 'all' } })), s.hash);
+    assert.equal(withoutView(s.hash), s.hash);
+  }
+});
+
+test('hash: look requires exactly three nonempty camera values', () => {
+  const invalid = ['look,,,90', 'look, ,25,90', 'look,180,,90', 'look,180,25', 'look,180,25,90,', 'look,180,25,90,1'];
+  for (const view of invalid) {
+    const scene = decodeScene(`#at=0,0&view=${view}`);
+    assert.equal(scene.skyView, undefined, view);
+    assert.equal(scene.lat, 0);
+  }
+  assert.deepEqual(decodeScene('#view=look,0,0,90').skyView, { proj: 'look', az: 0, alt: 0, fov: 90 });
 });
 
 test('hash: time keeps its seconds, and drops them when zero', () => {
@@ -108,6 +146,44 @@ test('Tromsø: polar night in December, midnight sun in June', () => {
   assert.equal(summer.sunrise, null);
 });
 
+test('Tromsø: sunrise is detected on the first night after polar night', () => {
+  const before = nightEvents(69.6492, 18.9553, '2026-01-13');
+  assert.equal(before.kind, 'polar-night');
+  assert.equal(before.sunrise, null);
+  const first = nightEvents(69.6492, 18.9553, '2026-01-14');
+  assert.equal(first.kind, 'normal');
+  assert.equal(first.sunset, null);
+  near((first.sunrise - Date.UTC(2026, 0, 15, 10, 29)) / MIN, 0, 6, 'first sunrise');
+  assert.match(nightNote(first), /only just rises/);
+  const next = nightEvents(69.6492, 18.9553, '2026-01-15');
+  assert.ok(next.sunset < next.sunrise);
+});
+
+test('a brief rise after noon does not send the before-sunrise jump to the previous night', () => {
+  const night = '2026-01-07';
+  const { sunset, sunrise } = nightEvents(68.5, 0, night);
+
+  near((sunset - Date.UTC(2026, 0, 7, 12, 11)) / MIN, 0, 1, 'sunset');
+  near((sunrise - Date.UTC(2026, 0, 8, 11, 40)) / MIN, 0, 1, 'following sunrise');
+  assert.equal(nightOf(sunrise - 60 * MIN, 0).night, night);
+});
+
+test('Tromsø: polar-night and midnight-sun boundaries retain their crossings', () => {
+  const cases = [
+    ['2026-11-26', true, true],
+    ['2026-11-27', false, false],
+    ['2026-05-17', true, true],
+    ['2026-05-18', false, false],
+    ['2026-07-24', false, false],
+    ['2026-07-25', true, true],
+  ];
+  for (const [night, sets, rises] of cases) {
+    const e = nightEvents(69.6492, 18.9553, night);
+    assert.equal(e.sunset != null, sets, `${night} sunset`);
+    assert.equal(e.sunrise != null, rises, `${night} sunrise`);
+  }
+});
+
 test('sun in words follows twilight bands and knows dusk from dawn', () => {
   const e = nightEvents(51.5072, -0.1276, '2026-12-11');
   assert.match(sunInWords(51.5072, -0.1276, e.sunset + 20 * MIN).text, /^Dusk/);
@@ -127,11 +203,13 @@ test('totals and brightness assumptions come from the catalogue', () => {
   assert.deepEqual(brightnessAssumption({ stdMag: { note: '' }, stdMagRange: [7, 4] }).range, [4, 7]);
 });
 
-test('the counts worker gives the same numbers as evaluateSky for a fixed scene', async () => {
+test('the worker transfers the render fleet on startup and keeps a working copy for counts', async (t) => {
   // Arrange: stand in for the worker global, then load the real worker file.
   const replies = [];
-  globalThis.self = { postMessage: (m) => replies.push(m) };
+  globalThis.self = { postMessage: (m, transfer) => replies.push(structuredClone(m, { transfer })) };
+  t.after(() => { delete globalThis.self; });
   await import('../public/js/workers/counts.js');
+  const initial = replies.shift();
   const state = {
     timeMs: Date.UTC(2026, 11, 11, 17, 0), lat: 51.5072, lon: -0.1276, deploy: 1, darkLimit: 6,
     enabled: { leo: false }, magOverride: { starmind: 5 },
@@ -139,12 +217,64 @@ test('the counts worker gives the same numbers as evaluateSky for a fixed scene'
   // Act
   globalThis.self.onmessage({ data: { id: 7, state } });
   // Assert
-  const direct = evaluateSky(buildFleet(CATALOGUE), state);
+  const directFleet = buildFleet(CATALOGUE);
+  const direct = evaluateSky(directFleet, state);
+  assert.deepEqual(initial.fleet, directFleet);
   assert.equal(replies.length, 1);
   assert.equal(replies[0].id, 7);
   assert.deepEqual(replies[0].result, direct);
   assert.ok(direct.above > 0);
-  delete globalThis.self;
+});
+
+test('a worker startup message does not consume a pending count or start a second one', async (t) => {
+  const requests = [];
+  let worker;
+  globalThis.Worker = class {
+    constructor() { worker = this; }
+    postMessage(job) { requests.push(job); }
+  };
+  t.after(() => { delete globalThis.Worker; });
+  const counter = createCounter();
+  const first = counter.count({ deploy: 0 });
+  const second = counter.count({ deploy: 1 });
+  const fleet = buildFleet([]);
+
+  worker.onmessage({ data: { fleet } });
+
+  assert.equal(await counter.fleetReady, fleet);
+  assert.equal(requests.length, 1);
+  worker.onmessage({ data: { id: requests[0].id, result: 42 } });
+  assert.equal(await first, 42);
+  assert.equal(requests.length, 2);
+  worker.onmessage({ data: { id: requests[1].id, result: 84 } });
+  assert.equal(await second, 84);
+});
+
+test('if the worker cannot start, the view and pending count use the fallback fleet', async (t) => {
+  let worker;
+  globalThis.Worker = class {
+    constructor() { worker = this; }
+    postMessage() {}
+    terminate() {}
+  };
+  t.after(() => { delete globalThis.Worker; });
+  const counter = createCounter();
+  const state = createStore({ deploy: 0, playing: false }).get();
+  const count = counter.count(state);
+
+  worker.onerror({});
+
+  const fleet = await counter.fleetReady;
+  assert.ok(fleet.attrs.length > 0);
+  assert.deepEqual(await count, evaluateSky(fleet, state));
+
+  // Each count also lets the page breathe instead of running in one block.
+  const oldScheduler = globalThis.scheduler;
+  t.after(() => { globalThis.scheduler = oldScheduler; });
+  let pauses = 0;
+  globalThis.scheduler = { yield: async () => { pauses++; } };
+  await counter.count(state);
+  assert.ok(pauses > 5, `${pauses} pauses`);
 });
 
 // ---- The Moon ----
@@ -230,6 +360,90 @@ test('"Try these skies" scenes are real, whole-second, round-trip through links 
   assert.ok(moon.illuminated > 0.97 && moon.altDeg > 0, JSON.stringify(moon.name));
   // Today's sky: in orbit only, darkest preset.
   assert.equal(by['today-dark'].state.deploy, 0);
+});
+
+test('readout waits for its first worker count instead of counting on the main thread', async () => {
+  const ids = ['lede', 'fo-above', 'fo-sats', 'fo-stars', 'fo-ratio', 'breakdown', 'sunstate', 'sky-sub', 'note-place', 'note-when'];
+  const elements = Object.fromEntries(ids.map((id) => [id, { textContent: '', innerHTML: '' }]));
+  const oldDocument = globalThis.document, oldSetInterval = globalThis.setInterval;
+  globalThis.document = { getElementById: (id) => elements[id] };
+  globalThis.setInterval = () => 0;
+  let resolve;
+  const result = { above: 12, aboveSunlit: 8, visible: 3, brightestMag: 2.5, limitMag: 6, moon: null };
+  const counter = {
+    now() { throw new Error('synchronous count'); },
+    count() { return new Promise((r) => { resolve = r; }); },
+  };
+  try {
+    mountReadout({ store: createStore({ playing: false }), fleet: buildFleet(CATALOGUE), counter });
+    assert.equal(elements['fo-sats'].textContent, '…');
+    assert.equal(elements['fo-ratio'].textContent, 'Counting the visible sky…');
+    resolve(result);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(elements['fo-sats'].textContent, '3');
+    assert.match(elements['fo-ratio'].textContent, /satellite/);
+  } finally {
+    globalThis.document = oldDocument;
+    globalThis.setInterval = oldSetInterval;
+  }
+});
+
+test('a count for the place the reader has left is not shown under the new place', async () => {
+  const ids = ['lede', 'fo-above', 'fo-sats', 'fo-stars', 'fo-ratio', 'breakdown', 'sunstate', 'sky-sub', 'note-place', 'note-when'];
+  const elements = Object.fromEntries(ids.map((id) => [id, { textContent: '', innerHTML: '' }]));
+  const oldDocument = globalThis.document, oldSetInterval = globalThis.setInterval;
+  globalThis.document = { getElementById: (id) => elements[id] };
+  globalThis.setInterval = () => 0;
+  const jobs = [];
+  const counter = { count: (state) => new Promise((resolve) => { jobs.push({ state, resolve }); }) };
+  const result = { above: 12, aboveSunlit: 8, visible: 3, brightestMag: 2.5, limitMag: 6, moon: null };
+  const settle = () => new Promise((r) => setImmediate(r));
+  try {
+    const store = createStore({ playing: false });
+    mountReadout({ store, fleet: buildFleet([]), counter });
+    store.set({ lat: -33.8688, lon: 151.2093, placeName: 'Sydney' });
+
+    jobs[0].resolve(result);
+    await settle();
+    assert.equal(elements['note-place'].textContent, 'Sydney');
+    assert.equal(elements['fo-sats'].textContent, '…');
+
+    assert.equal(jobs.length, 2);
+    assert.equal(jobs[1].state.lat, -33.8688);
+    jobs[1].resolve({ ...result, visible: 5 });
+    await settle();
+    assert.equal(elements['fo-sats'].textContent, '5');
+  } finally {
+    globalThis.document = oldDocument;
+    globalThis.setInterval = oldSetInterval;
+  }
+});
+
+test('opening a link or example without sky framing keeps the projection the reader chose', (t) => {
+  // Arrange: just enough page for the share module.
+  const names = ['document', 'location', 'history', 'addEventListener', 'setInterval', 'setTimeout'];
+  const old = Object.fromEntries(names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)]));
+  t.after(() => names.forEach((n) => {
+    if (old[n]) Object.defineProperty(globalThis, n, old[n]); else delete globalThis[n];
+  }));
+  let hashchange;
+  const stubs = {
+    document: { getElementById: () => ({ addEventListener() {} }) },
+    location: { hash: '' },
+    history: { replaceState: (a, b, hash) => { stubs.location.hash = hash; } },
+    addEventListener: (type, f) => { hashchange = f; },
+    setInterval: () => 0, setTimeout: () => 0,
+  };
+  for (const n of names) Object.defineProperty(globalThis, n, { value: stubs[n], configurable: true, writable: true });
+  const store = createStore({ playing: false, skyView: { proj: 'all' } });
+  mountShare({ store });
+  const open = (hash) => { stubs.location.hash = hash; hashchange(); return store.get().skyView; };
+
+  // Act and assert
+  assert.deepEqual(open('#at=-0.1807,-78.4678&place=Quito&t=2026-12-19T00:00Z'), { proj: 'all' });
+  assert.equal(store.get().placeName, 'Quito');
+  assert.deepEqual(open('#at=0,0&view=look,20,30,50'), { proj: 'look', az: 20, alt: 30, fov: 50 });
+  assert.deepEqual(open('#at=10,10'), { proj: 'look', fov: 50 });
 });
 
 test('the count sentence names the Moon only when moonlight sets the limit', () => {

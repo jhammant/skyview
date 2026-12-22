@@ -14,15 +14,26 @@ export const DEFAULT_STATE = {
   enabled: {},          // constellation id -> false to hide (missing = shown)
   magOverride: {},      // constellation id -> standard magnitude chosen by the reader
   skyMode: 'eye',       // 'eye' what you would see | 'all' everything overhead | 'exposure' camera trails
+  skyView: null,         // projection and camera framing; no az = choose the default for the scene
 };
+
+// A bearing belongs to the place it was made for. Projection and zoom are the reader's.
+const withoutBearing = ({ proj, fov }) => (proj === 'all' ? { proj } : { proj, fov });
 
 export function createStore(initial = {}) {
   let state = { ...DEFAULT_STATE, ...initial };
   const subs = new Set();
   return {
     get: () => state,
-    /** Merge a patch and notify subscribers with (state, patch). */
+    /**
+     * Merge a patch and notify subscribers with (state, patch). A new place without its own
+     * framing drops the old place's bearing here, not in the sky view, which may not have
+     * loaded yet. The sky view then faces the new place's default direction.
+     */
     set(patch) {
+      if (('lat' in patch || 'lon' in patch) && !('skyView' in patch) && state.skyView) {
+        patch = { ...patch, skyView: withoutBearing(state.skyView) };
+      }
       state = { ...state, ...patch };
       subs.forEach((f) => f(state, patch));
     },

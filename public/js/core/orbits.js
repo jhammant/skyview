@@ -37,15 +37,8 @@ export function orbitRates(altKm, incDeg) {
   return { n, raanDot, periodMin: TAU / n / 60 };
 }
 
-/**
- * Build the fleet from the catalogue (see data/catalogue.js for the schema).
- * @returns {{
- *   count:number, attrs:Float32Array, shells:object[], constellations:object[],
- *   shellStart:Uint32Array, shellCount:Uint32Array }}
- * attrs is 4 floats per satellite: raan0, u0, shellIndex, deploy.
- * Satellites of one shell are contiguous: [shellStart[s], shellStart[s]+shellCount[s]).
- */
-export function buildFleet(catalogue) {
+/** The controls only need shell metadata, available before the worker finishes. */
+export function fleetMetadata(catalogue) {
   const shells = [];
   const constellations = [];
   catalogue.forEach((c, ci) => {
@@ -70,39 +63,79 @@ export function buildFleet(catalogue) {
   if (shells.length > MAX_SHELLS) throw new Error(`too many shells (${shells.length} > ${MAX_SHELLS})`);
 
   const total = shells.reduce((a, s) => a + s.count, 0);
-  const attrs = new Float32Array(total * 4);
-  const shellStart = new Uint32Array(shells.length);
-  const shellCount = new Uint32Array(shells.length);
-  let k = 0;
-  for (const s of shells) {
-    shellStart[s.index] = k;
-    shellCount[s.index] = s.count;
-    const rnd = mulberry32(0x5ca1ab1e ^ (s.index * 2654435761));
-    const P = s.planes;
-    const perPlane = Math.ceil(s.count / P);
-    // Sun-synchronous shells keep their planes at fixed local times: planes are
-    // spread over ltanSpreadH hours around ltanH instead of all the way round.
-    const sunSync = s.ltanH != null;
-    const spread = sunSync ? (s.ltanSpreadH ?? 0) * 15 * DEG : TAU;
-    for (let i = 0; i < s.count; i++) {
-      const p = i % P, q = Math.floor(i / P);
-      const raan0 = sunSync ? (P > 1 ? (p / (P - 1) - 0.5) * spread : 0) : (p / P) * TAU;
-      // Walker-style phasing between neighbouring planes plus a little scatter.
-      const u0 = mod((q / perPlane) * TAU + (p / P) * (TAU / perPlane) * 0.5 + (rnd() - 0.5) * (TAU / perPlane) * 0.2, TAU);
-      // Deployment order: a random draw decides which satellites exist at each stage.
-      const r = rnd() * s.count;
-      let deploy;
-      if (r < s.inOrbit) deploy = 0;
-      else if (r < s.approved) deploy = 0.0001 + 0.9999 * (r - s.inOrbit) / (s.approved - s.inOrbit);
-      else deploy = 1.0001 + 0.9999 * (r - s.approved) / (s.count - s.approved);
-      attrs[k * 4] = raan0;
-      attrs[k * 4 + 1] = u0;
-      attrs[k * 4 + 2] = s.index;
-      attrs[k * 4 + 3] = deploy;
-      k++;
-    }
+  return { count: total, shells, constellations };
+}
+
+function prepareFleet(catalogue) {
+  const fleet = fleetMetadata(catalogue);
+  fleet.attrs = new Float32Array(fleet.count * 4);
+  fleet.shellStart = new Uint32Array(fleet.shells.length);
+  fleet.shellCount = new Uint32Array(fleet.shells.length);
+  return fleet;
+}
+
+function* fillShell(fleet, s, start) {
+  let k = start;
+  fleet.shellStart[s.index] = k;
+  fleet.shellCount[s.index] = s.count;
+  const rnd = mulberry32(0x5ca1ab1e ^ (s.index * 2654435761));
+  const P = s.planes;
+  const perPlane = Math.ceil(s.count / P);
+  // Sun-synchronous shells keep their planes at fixed local times: planes are
+  // spread over ltanSpreadH hours around ltanH instead of all the way round.
+  const sunSync = s.ltanH != null;
+  const spread = sunSync ? (s.ltanSpreadH ?? 0) * 15 * DEG : TAU;
+  for (let i = 0; i < s.count; i++) {
+    const p = i % P, q = Math.floor(i / P);
+    const raan0 = sunSync ? (P > 1 ? (p / (P - 1) - 0.5) * spread : 0) : (p / P) * TAU;
+    // Walker-style phasing between neighbouring planes plus a little scatter.
+    const u0 = mod((q / perPlane) * TAU + (p / P) * (TAU / perPlane) * 0.5 + (rnd() - 0.5) * (TAU / perPlane) * 0.2, TAU);
+    // Deployment order: a random draw decides which satellites exist at each stage.
+    const r = rnd() * s.count;
+    let deploy;
+    if (r < s.inOrbit) deploy = 0;
+    else if (r < s.approved) deploy = 0.0001 + 0.9999 * (r - s.inOrbit) / (s.approved - s.inOrbit);
+    else deploy = 1.0001 + 0.9999 * (r - s.approved) / (s.count - s.approved);
+    fleet.attrs[k * 4] = raan0;
+    fleet.attrs[k * 4 + 1] = u0;
+    fleet.attrs[k * 4 + 2] = s.index;
+    fleet.attrs[k * 4 + 3] = deploy;
+    k++;
+    if (k % 8192 === 0 && k < fleet.count) yield;
   }
-  return { count: total, attrs, shells, constellations, shellStart, shellCount };
+}
+
+/**
+ * Build the fleet from the catalogue (see data/catalogue.js for the schema).
+ * @returns {{
+ *   count:number, attrs:Float32Array, shells:object[], constellations:object[],
+ *   shellStart:Uint32Array, shellCount:Uint32Array }}
+ * attrs is 4 floats per satellite: raan0, u0, shellIndex, deploy.
+ * Satellites of one shell are contiguous: [shellStart[s], shellStart[s]+shellCount[s]).
+ */
+export function buildFleet(catalogue) {
+  const fleet = prepareFleet(catalogue);
+  let start = 0;
+  for (const s of fleet.shells) {
+    for (const _ of fillShell(fleet, s, start)) void _;
+    start += s.count;
+  }
+  return fleet;
+}
+
+function yieldToPage() {
+  return globalThis.scheduler?.yield?.() ?? new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** Fallback for browsers without a worker. Chunks span shell boundaries. */
+export async function buildFleetAsync(catalogue, yieldTask = yieldToPage) {
+  const fleet = prepareFleet(catalogue);
+  let start = 0;
+  for (const s of fleet.shells) {
+    for (const _ of fillShell(fleet, s, start)) await yieldTask();
+    start += s.count;
+  }
+  return fleet;
 }
 
 /** Angle moved along the orbit, and plane rotation, for one shell at a time (radians, 0..2π). */
@@ -171,6 +204,8 @@ export function sunlit(r, sun) {
   return px * px + py * py + pz * pz > 1 ? 1 : 0;
 }
 
+const COUNT_CHUNK = 65536; // satellites between pauses when counting on the page: a few milliseconds
+
 /**
  * Count what an observer has overhead right now. Exact (every active satellite),
  * ~50 ms for a million; run it in a Web Worker or throttle it.
@@ -182,7 +217,22 @@ export function sunlit(r, sun) {
  *               pollution and moonlight)
  *   moon        moonInfo() for this observer and instant
  */
-export function evaluateSky(fleet, state, { minAltDeg = 0 } = {}) {
+export function evaluateSky(fleet, state, options) {
+  const count = countSky(fleet, state, options);
+  let step = count.next();
+  while (!step.done) step = count.next();
+  return step.value;
+}
+
+/** evaluateSky in short steps, for browsers without a worker. `state` must not change meanwhile. */
+export async function evaluateSkyAsync(fleet, state, options, yieldTask = yieldToPage) {
+  const count = countSky(fleet, state, options);
+  let step = count.next();
+  while (!step.done) { await yieldTask(); step = count.next(); }
+  return step.value;
+}
+
+function* countSky(fleet, state, { minAltDeg = 0 } = {}) {
   const { timeMs, lat, lon, deploy } = state;
   const obs = observerEci(lat, lon, timeMs);
   const sun = sunEci(timeMs);
@@ -204,6 +254,7 @@ export function evaluateSky(fleet, state, { minAltDeg = 0 } = {}) {
     const cosMax = 1 / R;
     const end = fleet.shellStart[s.index] + fleet.shellCount[s.index];
     for (let i = fleet.shellStart[s.index]; i < end; i++) {
+      if ((i + 1) % COUNT_CHUNK === 0) yield;
       if (A[i * 4 + 3] > deploy) continue;
       active++;
       const raan = A[i * 4] + raanShift, u = A[i * 4 + 1] + phase;
@@ -234,23 +285,31 @@ export function evaluateSky(fleet, state, { minAltDeg = 0 } = {}) {
 // three.js is y-up: convert with vec3(p.x, p.z, -p.y).
 export const GLSL_ORBIT = /* glsl */ `
 #define MAX_SHELLS ${MAX_SHELLS}
+#ifdef SKY_SHELL_TEXTURE
+uniform sampler2D uShells; // rows: shell A, shell B, previous shell A
+vec4 skyShellA(int i) { return texelFetch(uShells, ivec2(i, 0), 0); }
+vec4 skyShellB(int i) { return texelFetch(uShells, ivec2(i, 1), 0); }
+#else
 uniform vec4 uShellA[MAX_SHELLS]; // radius (RE), inclination, phase, raanShift
 uniform vec4 uShellB[MAX_SHELLS]; // standard magnitude, enabled, constellation index, 0
+vec4 skyShellA(int i) { return uShellA[i]; }
+vec4 skyShellB(int i) { return uShellB[i]; }
+#endif
 uniform float uDeploy;            // 0 today .. 1 everything approved .. 2 everything filed
 
 vec3 skySatEci(vec4 sat) {
-  vec4 sa = uShellA[int(sat.z + 0.5)];
+  vec4 sa = skyShellA(int(sat.z + 0.5));
   float raan = sat.x + sa.w;
   float u = sat.y + sa.z;
   float cu = cos(u), su = sin(u), cO = cos(raan), sO = sin(raan);
   float ci = cos(sa.y), si = sin(sa.y);
   return sa.x * vec3(cO * cu - sO * su * ci, sO * cu + cO * su * ci, su * si);
 }
-float skyStdMag(vec4 sat) { return uShellB[int(sat.z + 0.5)].x; }
-int skyConstellation(vec4 sat) { return int(uShellB[int(sat.z + 0.5)].z + 0.5); }
+float skyStdMag(vec4 sat) { return skyShellB(int(sat.z + 0.5)).x; }
+int skyConstellation(vec4 sat) { return int(skyShellB(int(sat.z + 0.5)).z + 0.5); }
 // 1.0 if this satellite is switched on (deployment stage and constellation toggle).
 float skyActive(vec4 sat) {
-  return (sat.w <= uDeploy && uShellB[int(sat.z + 0.5)].y > 0.5) ? 1.0 : 0.0;
+  return (sat.w <= uDeploy && skyShellB(int(sat.z + 0.5)).y > 0.5) ? 1.0 : 0.0;
 }
 // 1.0 in sunlight, 0.0 in Earth's shadow; a short ramp stands in for the penumbra.
 float skySunlit(vec3 r, vec3 sunDir) {

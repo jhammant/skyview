@@ -12,6 +12,7 @@
 // mode  eye | all | exposure
 // sky   a SKY_QUALITY id, or the faintest visible magnitude as a number
 // mag   id:standard magnitude pairs chosen by the reader
+// view  all, or look,azimuth,altitude,field-of-view in degrees
 
 import { SKY_QUALITY } from '../core/brightness.js';
 
@@ -43,8 +44,16 @@ export function encodeScene(state) {
     .filter((id) => Number.isFinite(state.magOverride[id])).sort()
     .map((id) => `${id}:${trim(state.magOverride[id], 2)}`);
   if (mags.length) put('mag', mags.join(','));
+  const view = state.skyView;
+  if (view?.proj === 'all') put('view', 'all');
+  else if (view?.proj === 'look' && [view.az, view.alt, view.fov].every(Number.isFinite)) {
+    put('view', `look,${trim(view.az, 2)},${trim(view.alt, 2)},${trim(view.fov, 2)}`);
+  }
   return `#${parts.join('&')}`;
 }
+
+/** A scene's hash without its sky framing, to tell whether two links show the same scene. */
+export const withoutView = (hash) => hash.replace(/&view=[^&]*/, '');
 
 /**
  * Hash string → partial state. Anything missing or malformed is left out, so
@@ -93,6 +102,16 @@ export function decodeScene(hash) {
       const [id, v] = pair.split(':');
       const m = Number(v);
       if (ID.test(id ?? '') && Number.isFinite(m) && m > -5 && m < 15) out.magOverride[id] = m;
+    }
+  }
+  if (p.view === 'all') out.skyView = { proj: 'all' };
+  else if (p.view) {
+    const [proj, ...fields] = p.view.split(',');
+    if (proj === 'look' && fields.length === 3 && fields.every((field) => field.trim() !== '')) {
+      const [az, alt, fov] = fields.map(Number);
+      if (Number.isFinite(az) && alt >= -10 && alt <= 89.5 && fov >= 30 && fov <= 120) {
+        out.skyView = { proj, az: ((az % 360) + 360) % 360, alt, fov };
+      }
     }
   }
   if (!Object.keys(out).length) return null;

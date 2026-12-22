@@ -349,6 +349,8 @@ input[type="range"]:focus-visible::-moz-range-thumb { background: var(--star); b
   /* The views' own buttons sit bottom right, big enough for a thumb. */
   .stage .skv-proj { top: 54px; right: 10px; }
   .stage .skv-proj button { padding: 11px 11px; }
+  /* Keep retries below the view switch and the sky projection buttons. */
+  .stage .skv .asset-warning { top: 98px; max-height: calc(100% - 102px); }
   .stage .skyg-ui button { padding: 12px 12px; }
   /* Of the sky's read-out, keep only the lines that explain the picture: the rest is in the sheet. */
   .stage .skv-read { left: 10px; top: 53px; bottom: auto; max-width: calc(100% - 200px); padding: 0; background: none; }

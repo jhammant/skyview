@@ -6,7 +6,7 @@
 // sets the starting view; opts.census = true logs GPU counts of what the shader sees.
 
 import * as THREE from 'three';
-import { DEG, gmst, sunEci, moonEci, moonInfo } from '../core/astro.js';
+import { DEG, gmst, sunEci, moonEci, moonInfo, precessionAngle } from '../core/astro.js';
 import { shellUniforms, MAX_SHELLS } from '../core/orbits.js';
 import { limitingMag, moonSkyNl } from '../core/brightness.js';
 import { createBackground, skyUniforms } from './sky/background.js';
@@ -15,6 +15,7 @@ import { createStars, parseStars, STAR_CATALOGUE_LIMIT } from './sky/stars.js';
 import { createSatellites, MODE } from './sky/satellites.js';
 import { createOverlay, compassWord } from './sky/overlay.js';
 import { projectEnu } from './sky/glsl.js';
+import { showAssetWarning } from './asset-warning.js';
 
 const STAR_URL = new URL('../../assets/stars/bsc5.bin', import.meta.url);
 const CAMERA_GAIN_MAG = 4;           // a camera reaches about 4 magnitudes fainter than the eye
@@ -25,6 +26,9 @@ const TRAIL_MAX_JUMP_S = 20 * 60;    // a bigger jump in time starts a fresh exp
 const DISC_MARGIN = 26;              // CSS px round the whole-sky disc for N/E/S/W
 const MOON_MIN_RADIUS_PX = 3.5;      // CSS px: at wide fields the Moon is drawn at least this big
 const MOON_REFRESH_MS = 60000;       // the Moon moves 0.008° against the stars in a minute
+// Just above the -18° where twilight ends. The page opens at nightfall, found to within
+// half a minute, and that already counts as dark: otherwise loading speed picks the bearing.
+const TWILIGHT_FACING_ALT = -17.9;
 const ECLIPTIC_OBLIQUITY = 23.44 * DEG;
 
 const phaseWords = (name) => name.charAt(0).toLowerCase() + name.slice(1); // 'Full Moon' -> 'full Moon'
@@ -38,6 +42,9 @@ export function twilightWord(sunAltDeg) {
 }
 
 export function createSkyView(container, { store, fleet, view: startView, census: wantCensus, hideStars } = {}) {
+  // A starting view with its own framing (the dev page) stays put when the observer moves.
+  const fixedLook = startView != null && (startView.az != null || startView.alt != null || startView.fov != null);
+  startView ??= store.get().skyView;
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
   const root = document.createElement('div');
   root.className = 'skv';
@@ -58,7 +65,6 @@ export function createSkyView(container, { store, fleet, view: startView, census
     width: 1, height: 1, dpr: 1, discR: 1,
     camR: [1, 0, 0], camU: [0, 0, 1], camF: [0, 1, 0], scale: [1, 1],
   };
-  const userSetLook = startView && (startView.az != null || startView.alt != null || startView.fov != null);
   if (startView?.az != null) view.az = +startView.az;
   if (startView?.alt != null) view.alt = +startView.alt;
   // the starting view may zoom past the reader's 30° limit, to inspect the Moon's disc (dev page)
@@ -100,14 +106,25 @@ export function createSkyView(container, { store, fleet, view: startView, census
   scene.add(moonDisc.mesh);
   let stars = null;
   let disposed = false;
-  fetch(STAR_URL)
-    .then((r) => { if (!r.ok) throw new Error(`star catalogue: HTTP ${r.status}`); return r.arrayBuffer(); })
-    .then((buf) => {
-      if (disposed) return;
-      stars = createStars(U, parseStars(buf, store.get().timeMs));
-      if (!hideStars) scene.add(stars.points);
-    })
-    .catch((e) => console.error('sky view:', e));
+  let clearStarWarning = null;
+  function loadStars() {
+    fetch(STAR_URL)
+      .then((r) => { if (!r.ok) throw new Error(`star catalogue: HTTP ${r.status}`); return r.arrayBuffer(); })
+      .then((buf) => {
+        if (disposed) return;
+        stars = createStars(U, parseStars(buf));
+        if (!hideStars) scene.add(stars.points);
+        clearStarWarning?.();
+        clearStarWarning = null;
+      })
+      .catch((e) => {
+        if (disposed) return;
+        console.warn('sky view:', e);
+        clearStarWarning?.();
+        clearStarWarning = showAssetWarning(root, 'Star catalogue unavailable. Stars are missing.', loadStars);
+      });
+  }
+  loadStars();
 
   // ---- per-frame scratch (no allocations in the frame loop)
   const obs = { up: [0, 0, 1], east: [1, 0, 0], north: [0, 1, 0] };
@@ -124,6 +141,10 @@ export function createSkyView(container, { store, fleet, view: startView, census
     obs.north[0] = -sl * ct; obs.north[1] = -sl * st; obs.north[2] = cl;
   }
 
+  function framing() {
+    return view.proj === 1 ? { proj: 'all' } : { proj: 'look', az: view.az, alt: view.alt, fov: view.fov };
+  }
+
   function faceDefault() {
     // Twilight: face where the Sun set or will rise. Otherwise face the equator.
     const s = store.get();
@@ -133,11 +154,13 @@ export function createSkyView(container, { store, fleet, view: startView, census
     const n = sun[0] * obs.north[0] + sun[1] * obs.north[1] + sun[2] * obs.north[2];
     const u = sun[0] * obs.up[0] + sun[1] * obs.up[1] + sun[2] * obs.up[2];
     const alt = Math.asin(u) / DEG;
-    if (alt < 0 && alt > -18) view.az = ((Math.atan2(e, n) / DEG) + 360) % 360;
+    if (alt < 0 && alt > TWILIGHT_FACING_ALT) view.az = ((Math.atan2(e, n) / DEG) + 360) % 360;
     else view.az = s.lat >= 0 ? 180 : 0;
     view.alt = 25;
+    // Time can change without moving the camera, so save the actual bearing for sharing.
+    if (view.proj === 0) store.set({ skyView: framing() });
   }
-  if (!userSetLook) faceDefault();
+  if (startView?.az == null && !fixedLook) faceDefault();
 
   function updateCamera() {
     const w = view.width, h = view.height;
@@ -161,7 +184,11 @@ export function createSkyView(container, { store, fleet, view: startView, census
 
   // ---- overlay and interaction
   let labelsDirty = true;
-  const overlay = createOverlay(root, canvas, view, () => { updateCamera(); labelsDirty = true; });
+  const overlay = createOverlay(root, canvas, view, () => {
+    updateCamera();
+    labelsDirty = true;
+    store.set({ skyView: framing() });
+  });
 
   function resize() {
     const w = root.clientWidth, h = root.clientHeight;
@@ -182,7 +209,19 @@ export function createSkyView(container, { store, fleet, view: startView, census
   resize();
 
   const unsub = store.subscribe((s, patch) => {
-    if (('lat' in patch || 'lon' in patch) && !userSetLook) { faceDefault(); updateCamera(); labelsDirty = true; }
+    const v = patch.skyView;
+    const moved = 'lat' in patch || 'lon' in patch;
+    if (!v && !moved) return;
+    if (v) {
+      view.proj = v.proj === 'all' ? 1 : 0;
+      if (v.az != null) view.az = +v.az;
+      if (v.alt != null) view.alt = +v.alt;
+      if (v.fov != null) view.fov = +v.fov;
+    }
+    // A new place without its own bearing: face where its satellites are, even if this
+    // page came from a link that carried one.
+    if (moved && v?.az == null && !fixedLook) faceDefault();
+    updateCamera(); overlay.syncButtons(); labelsDirty = true;
   });
 
   // ---- camera trails (exposure mode)
@@ -246,13 +285,14 @@ export function createSkyView(container, { store, fleet, view: startView, census
           const t1 = trailSegT + (now - trailSegT) * k / K;
           subState.timeMs = t0; shellUniforms(fleet, subState, shellT0);
           subState.timeMs = t1; shellUniforms(fleet, subState, shellT1);
-          tr.shellA0.value.set(shellT0.a);
-          U.uShellA.value = shellT1.a;
+          tr.shellData.set(shellT1.a, 0);
+          tr.shellData.set(shellT1.b, MAX_SHELLS * 4);
+          tr.shellData.set(shellT0.a, MAX_SHELLS * 8);
+          tr.shellTex.needsUpdate = true;
           spin(U.uSpin0.value, t0, now); spin(U.uSpin1.value, t1, now);
           U.uTrailDt.value = (t1 - t0) / 1000;
           renderer.render(tr.lineScene, camera);
         }
-        U.uShellA.value = shellNow.a;
         trailSegT = now;
       }
       tr.rts.reverse();
@@ -433,7 +473,10 @@ export function createSkyView(container, { store, fleet, view: startView, census
     bg.uniforms.uSunAltDeg.value = sunAltDeg;
     bg.uniforms.uDark.value = s.darkLimit ?? 6.5;
     moonUniforms();
-    if (stars) stars.uniforms.uStarLimit.value = limit;
+    if (stars) {
+      stars.uniforms.uStarLimit.value = limit;
+      stars.uniforms.uStarPrecession.value = precessionAngle(s.timeMs);
+    }
     sats.uniforms.uMode.value = mode;
     sats.uniforms.uLimit.value = limit;
     sats.uniforms.uDensity.value = mode === MODE.all ? densityScale(s) : 1;
@@ -488,11 +531,12 @@ export function createSkyView(container, { store, fleet, view: startView, census
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
       overlay.dispose();
+      clearStarWarning?.();
       bg.dispose(); sats.dispose(); moonDisc.dispose(); stars?.dispose();
       renderer.dispose();
       root.remove();
     },
     /** For tests and the dev page. */
-    debug: { renderer, view, census: () => sats.census(renderer, camera, eyeLimit), moon: debugMoon },
+    debug: { renderer, view, stars: () => stars, trail: () => sats.trail, census: () => sats.census(renderer, camera, eyeLimit), moon: debugMoon },
   };
 }

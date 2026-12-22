@@ -109,11 +109,13 @@ export function nightEvents(lat, lon, night) {
     const t = start + i * step;
     const alt = sunAltitudeDeg(lat, lon, t);
     if (alt >= SUNSET_ALT) anyAbove = true; else anyBelow = true;
-    if (sunset == null && prevAlt >= SUNSET_ALT && alt < SUNSET_ALT) sunset = refine(lat, lon, prevT, t, prevAlt);
-    // Noon is near the Sun's highest point, so the night's sunrise is the first rise after its sunset.
-    else if (sunset != null && sunrise == null && prevAlt < SUNSET_ALT && alt >= SUNSET_ALT) {
-      sunrise = refine(lat, lon, prevT, t, prevAlt);
+    if (sunset == null && prevAlt >= SUNSET_ALT && alt < SUNSET_ALT) {
+      sunset = refine(lat, lon, prevT, t, prevAlt);
+      // A rise just after noon belongs to the previous night. Keep it only
+      // if there is no sunset in this window, as polar night ends.
+      sunrise = null;
     }
+    if (sunrise == null && prevAlt < SUNSET_ALT && alt >= SUNSET_ALT) sunrise = refine(lat, lon, prevT, t, prevAlt);
     prevT = t; prevAlt = alt;
   }
   const kind = !anyBelow ? 'midnight-sun' : !anyAbove ? 'polar-night' : 'normal';

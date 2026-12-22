@@ -7,7 +7,7 @@ import { sunAltitudeDeg } from '../core/astro.js';
 import { PLACES } from './places.js';
 import { toLocalSolar, nightEvents, nightOf, parseDate } from './time.js';
 import { nextMoonPhase } from './moon.js';
-import { encodeScene } from './hash.js';
+import { encodeScene, withoutView } from './hash.js';
 
 const HOUR = 3600000;
 const place = (name) => PLACES.find((p) => p.name === name);
@@ -119,7 +119,9 @@ export function mountSkies({ store, counter }, { starsAboveHorizon, fmt }) {
   });
 
   const markCurrent = () => {
-    const h = location.hash;
+    // The sky view adds its bearing to the hash after an example opens. Looking around
+    // or reloading does not leave the example.
+    const h = withoutView(location.hash);
     for (const it of items) {
       if (it.s.hash === h) it.a.setAttribute('aria-current', 'true'); else it.a.removeAttribute('aria-current');
     }

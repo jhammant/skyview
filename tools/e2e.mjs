@@ -10,7 +10,7 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  (' + detail + ')' : ''}`);
 }
 
-export default async ({ open, evalJs, shot, sleep, logs, send }) => {
+export default async ({ open, evalJs, shot, sleep, logs, send, preload }) => {
   const text = (sel) => evalJs(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? ''`);
   const fps = () => evalJs(`new Promise((res) => { const t = []; let last = performance.now();
     function f(now) { t.push(now - last); last = now; t.length < 180 ? requestAnimationFrame(f) : done(); }
@@ -86,12 +86,109 @@ export default async ({ open, evalJs, shot, sleep, logs, send }) => {
   // 7. A copied link reproduces the scene.
   await clickText('#places', 'Tromsø'); await setDeploy(1.5); await sleep(1200);
   await evalJs(`document.getElementById('play').textContent.trim() === 'Pause' && document.getElementById('play').click()`);
+  await evalJs(`document.querySelectorAll('#sky .skv-proj button')[1].click()`);
   await sleep(1200);
   const hash = await evalJs(`location.hash`);
   const a = [await text('#shown-num'), await text('#fo-sats'), await text('#fo-stars')].join('|');
   await open('about:blank'); await open(URL0 + hash, 1600, 900); await sleep(2500);
   const b = [await text('#shown-num'), await text('#fo-sats'), await text('#fo-stars')].join('|');
   check('share link reproduces the same numbers', a === b && hash !== before, `${a} vs ${b}`);
+  check('share link reproduces sky framing', /(?:^#|&)view=all(?:&|$)/.test(hash)
+    && await evalJs(`document.querySelectorAll('#sky .skv-proj button')[1].getAttribute('aria-pressed')`) === 'true', hash);
+
+  // An automatic bearing stays put when jumping from midnight to twilight.
+  await evalJs(`document.querySelectorAll('#sky .skv-proj button')[0].click()`);   // the link above opened Whole sky
+  await evalJs(`location.hash = '#at=51.5072,-0.1276&t=2026-12-19T00:00Z'`); await sleep(800);
+  const facing = await text('#sky .skv-n-facing');
+  const copied = await evalJs(`(() => {
+    let link;
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText(url) { link = url; } } });
+    document.querySelector('[data-jump="after-sunset"]').click();
+    document.querySelector('#copy-link').click();
+    return link;
+  })()`);
+  await open('about:blank'); await open(copied, 1600, 900);
+  check('copied automatic bearing survives a time jump and reload', /Facing S,/.test(facing) && copied.includes('t=2026-12-18T16:')
+    && copied.includes('&view=look,180,25,90') && await text('#sky .skv-n-facing') === facing);
+
+  // The bearing belongs to the place it was made for: a new place faces its own default.
+  await open('about:blank'); await open(URL0 + '#at=51.5072,-0.1276&t=2026-12-19T00:00Z&view=look,180,25,90', 1600, 900);
+  const opened = await text('#sky .skv-n-facing');
+  await clickText('#places', 'Sydney'); await sleep(800);
+  const moved = await text('#sky .skv-n-facing');
+  check('choosing a place after opening a link faces its default direction', /Facing S,/.test(opened) && /Facing N,/.test(moved), `${opened} -> ${moved}`);
+
+  // The same choice made before the sky view has loaded: click as the fleet arrives, ahead of the views.
+  const early = await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.Worker = class extends Worker {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener('message', ({ data }) => {
+        if (!data.fleet) return;
+        window.skyLoadedAtClick = !!document.querySelector('#sky canvas');
+        [...document.querySelectorAll('#places button')].find((b) => b.textContent.trim() === 'Sydney').click();
+      }, { once: true });
+    }
+  };` });
+  await open('about:blank'); await open(URL0 + '#at=51.5072,-0.1276&place=London&t=2026-12-19T00:00Z&d=1&mode=eye&sky=rural&view=look,180,25,90', 1600, 900);
+  const earlyFacing = await text('#sky .skv-n-facing'), earlyHash = await evalJs('location.hash');
+  check('a place chosen before the sky loads faces its default direction, in the view and in the link',
+    await evalJs('window.skyLoadedAtClick') === false && /Facing N,/.test(earlyFacing)
+    && earlyHash.includes('place=Sydney') && earlyHash.includes('&view=look,0,25,90'), `${earlyFacing} ${earlyHash}`);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: early.result.identifier });
+
+  // Whole sky is the reader's choice: a new place or an example keeps it, and looking around again faces the default.
+  await open('about:blank'); await open(URL0 + '#at=51.5072,-0.1276&t=2026-12-19T00:00Z&view=look,90,25,60', 1600, 900);
+  const wholeSky = () => evalJs(`document.querySelectorAll('#sky .skv-proj button')[1].getAttribute('aria-pressed')`);
+  const project = (i) => evalJs(`document.querySelectorAll('#sky .skv-proj button')[${i}].click()`);
+  await project(1); await project(0); await sleep(400);
+  const kept = await text('#sky .skv-n-facing');
+  check('switching to Whole sky and back keeps the bearing', /Facing E,/.test(kept), kept);
+  await project(1);
+  await evalJs(`document.querySelector('.sky-link').click()`); await sleep(800);
+  const afterExample = await wholeSky();
+  await clickText('#places', 'Sydney'); await sleep(800);
+  check('an example and a new place keep Whole sky', afterExample === 'true' && await wholeSky() === 'true'
+    && (await evalJs('location.hash')).endsWith('&view=all'), await evalJs('location.hash'));
+
+  // Nightfall in London on this night, a hair before the Sun reaches 18° down.
+  await open('about:blank'); await open(URL0 + '#at=51.5072,-0.1276&t=2026-12-22T17:58:02Z', 1600, 900);
+  const nightfallFacing = await text('#sky .skv-n-facing');
+  check('nightfall counts as dark: the view faces the equator', /Facing S,/.test(nightfallFacing), nightfallFacing);
+
+  // An example stays marked after its link gains a bearing and the page reloads.
+  const marked = () => evalJs(`document.querySelector('.sky-link[aria-current="true"] .sky-title')?.textContent ?? ''`);
+  await evalJs(`document.querySelector('.sky-link').click()`); await sleep(1200);
+  const example = await marked(), exampleHash = await evalJs(`location.hash`);
+  await open('about:blank'); await open(URL0 + exampleHash, 1600, 900); await sleep(800);
+  check('an opened example stays marked after a reload', example !== '' && exampleHash.includes('&view=') && await marked() === example, example);
+
+  // 7b. Star precession follows a date change without reloading the catalogue.
+  await open(URL0 + 'dev-sky.html?t=2026-01-01T00:00:00Z&paused=1', 1000, 700); await sleep(800);
+  const p2026 = await evalJs(`window.__sky.sky.debug.stars()?.uniforms.uStarPrecession.value`);
+  await evalJs(`window.__sky.store.set({ timeMs: Date.UTC(2126, 0, 1) })`); await sleep(150);
+  const p2126 = await evalJs(`window.__sky.sky.debug.stars()?.uniforms.uStarPrecession.value`);
+  check('stars follow the selected date', Number.isFinite(p2026) && Number.isFinite(p2126) && Math.abs(p2126 - p2026) > 0.02,
+    `${p2026} -> ${p2126} radians`);
+
+  // 7c. Long exposure draws trails: read back the trail buffer itself. Trails need every row of the shell
+  // texture (this instant's orbits, brightness and switches, and the previous instant's orbits).
+  await open(URL0 + 'dev-sky.html?t=2026-12-11T17:55:00Z&lat=51.5&lon=-0.13&mode=exposure&paused=1', 1000, 700); await sleep(800);
+  const trailPixels = (enabled) => evalJs(`(async () => {
+    const { store, sky } = window.__sky;
+    const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); };
+    store.set({ enabled: ${enabled} }); await frames(3);   // a change of constellations clears the exposure
+    for (let i = 0; i < 6; i++) { store.set({ timeMs: store.get().timeMs + 10000 }); await frames(2); }
+    const { half, rts: [rt] } = sky.debug.trail();
+    const px = half ? new Uint16Array(rt.width * rt.height * 4) : new Uint8Array(rt.width * rt.height * 4);
+    sky.debug.renderer.readRenderTargetPixels(rt, 0, 0, rt.width, rt.height, px);
+    let lit = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] > 0) lit++;
+    return lit;
+  })()`);
+  const allOff = `Object.fromEntries(window.__sky.fleet.constellations.map((c) => [c.id, false]))`;
+  const trailsOn = await trailPixels('{}'), trailsOff = await trailPixels(allOff);
+  check('long exposure draws trails, and none with every constellation off', trailsOn > 1000 && trailsOff === 0,
+    `${trailsOn} lit pixels, ${trailsOff} when off`);
 
   // 8. Phone: one app screen. One view at a time, and every control in a tabbed
   //    sheet with the picture still in sight. 390 x 664 is an iPhone with Safari's bars showing.
@@ -161,7 +258,61 @@ export default async ({ open, evalJs, shot, sleep, logs, send }) => {
   await open(URL0 + 'about/', 1280, 900); await sleep(800);
   check('about page has a table per constellation', (await evalJs(`document.querySelectorAll('.con-table').length`)) >= 10);
 
-  const bad = logs.filter((l) => /^(error|EXCEPTION|log error)/.test(l));
+  // 10. Missing visual assets say what is absent and can be retried.
+  await send('Network.enable');
+  await send('Network.setBlockedURLs', { urls: ['*bsc5.bin', '*day-*.jpg', '*night-*.jpg'] });
+  const assetLogStart = logs.length;
+  // Exercise a control before the page receives its first fleet.
+  await preload(`window.Worker = class extends Worker {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener('message', ({ data }) => {
+        if (!data.fleet) return;
+        const slider = document.getElementById('deploy');
+        slider.value = '0';
+        slider.dispatchEvent(new Event('input'));
+        window.earlyTotal = document.getElementById('shown-num').textContent;
+      }, { once: true });
+    }
+  };`);
+  await open(URL0, 320, PH, true); await sleep(800);
+  check('deployment slider works before the fleet arrives', num(await evalJs('window.earlyTotal')) === shown0);
+  const below = (warning, control) => evalJs(`(() => {
+    const w = document.querySelector('${warning}')?.getBoundingClientRect();
+    const c = document.querySelector('${control}').getBoundingClientRect();
+    return w?.height > 0 && w.top >= c.bottom && w.bottom <= document.querySelector('#stage').getBoundingClientRect().bottom;
+  })()`);
+  check('phone: Earth warning leaves the view switch clear', /Earth textures/i.test(await text('#globe .asset-warning'))
+    && await below('#globe .asset-warning', '.switch'));
+  await tap('[data-view="sky"]');
+  check('phone: star warning leaves the projection buttons clear', /star catalogue/i.test(await text('#sky .asset-warning'))
+    && await below('#sky .asset-warning', '.skv-proj'));
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  // Observe the actual draw calls after retry, independent of the warning DOM.
+  await evalJs(`import(new URL('./vendor/three.module.js', location.href).href).then(({ Object3D }) => {
+    const original = Object3D.prototype.onAfterRender;
+    Object3D.prototype.onAfterRender = function(renderer, scene, camera, geometry, material, group) {
+      if (geometry?.attributes.aStar?.count > 0) window.starsDrawn = true;
+      const u = material?.uniforms;
+      if (u?.uHasTex?.value === 1 && u.uDay.value.image.width > 1 && u.uNight.value.image.width > 1) window.earthDrawn = true;
+      original.call(this, renderer, scene, camera, geometry, material, group);
+    };
+  })`);
+  const retry = () => evalJs(`(() => {
+    const buttons = [...document.querySelectorAll('.asset-warning button')];
+    buttons.forEach((button) => button.click());
+    return buttons.length === 2 && buttons.every((b) => b.isConnected && b.disabled && /Retrying/.test(b.textContent));
+  })()`);
+  check('both warnings stay visible while retries are pending', await retry());
+  await sleep(500);
+  check('a second failure re-enables both retries', await evalJs(`document.querySelectorAll('.asset-warning button:enabled').length === 2`));
+  await send('Network.setBlockedURLs', { urls: [] });
+  await retry();
+  await sleep(1500);
+  check('sky: retry draws catalogue stars and clears the warning', await evalJs(`window.starsDrawn && !document.querySelector('#sky .asset-warning')`));
+  check('globe: retry draws both Earth textures and clears the warning', await evalJs(`window.earthDrawn && !document.querySelector('#globe .asset-warning')`));
+
+  const bad = logs.filter((l, i) => /^(error|EXCEPTION|log error)/.test(l) && (i < assetLogStart || !/net::ERR_FAILED/.test(l)));
   check('no console errors or exceptions', bad.length === 0, bad.slice(0, 3).join(' ; '));
   console.log(failed ? `E2E FAILED: ${failed} check(s)` : 'E2E OK');
   if (failed) process.exitCode = 1;

@@ -6,7 +6,7 @@
 //            back from a 1x1 float target, to check the picture against evaluateSky
 
 import * as THREE from 'three';
-import { GLSL_ORBIT, MAX_CONSTELLATIONS } from '../../core/orbits.js';
+import { GLSL_ORBIT, MAX_CONSTELLATIONS, MAX_SHELLS } from '../../core/orbits.js';
 import { GLSL_BRIGHTNESS } from '../../core/brightness.js';
 import { GLSL_VIEW, GLSL_DOT, GLSL_DOT_FRAG, GLSL_SAT, GLSL_ORBIT_PREV } from './glsl.js';
 
@@ -75,6 +75,7 @@ void main() { fragColor = vec4(vColor.rgb, vColor.a * skyDotMask(vSize)); }
 
 // Trails: instanced line segments, two vertices per satellite (position.x = 0 then, 1 now).
 const trailVert = /* glsl */ `
+#define SKY_SHELL_TEXTURE
 ${HEAD}
 ${GLSL_ORBIT_PREV}
 uniform float uLimit;
@@ -199,12 +200,15 @@ export function createSatellites(uniforms, fleet) {
     tgeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0], 3));
     tgeo.setAttribute('aSat', new THREE.InstancedBufferAttribute(fleet.attrs, 4));
     tgeo.instanceCount = fleet.count;
-    const shellA0 = { value: new Float32Array(uniforms.uShellA.value.length) };
+    const shellData = new Float32Array(MAX_SHELLS * 4 * 3);
+    const shellTex = new THREE.DataTexture(shellData, MAX_SHELLS, 3, THREE.RGBAFormat, THREE.FloatType);
+    shellTex.minFilter = shellTex.magFilter = THREE.NearestFilter;
+    shellTex.generateMipmaps = false;
     const mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: trailVert,
       fragmentShader: trailFrag,
-      uniforms: { ...uniforms, uShellA0: shellA0, uLimit: pointsMat.uniforms.uLimit },
+      uniforms: { ...uniforms, uShells: { value: shellTex }, uLimit: pointsMat.uniforms.uLimit },
       transparent: true, depthTest: false, depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
@@ -225,7 +229,7 @@ export function createSatellites(uniforms, fleet) {
     const fadeScene = new THREE.Scene();
     fadeScene.add(fullScreen(fadeMat, 0));
     const composite = fullScreen(compMat, 2);
-    trail = { tgeo, mat, lines, lineScene, fadeMat, fadeScene, compMat, composite, shellA0, rts: null, half: false };
+    trail = { tgeo, mat, lines, lineScene, fadeMat, fadeScene, compMat, composite, shellData, shellTex, rts: null, half: false };
     return trail;
   }
 
@@ -271,7 +275,7 @@ export function createSatellites(uniforms, fleet) {
     dispose() {
       geo.dispose(); pointsMat.dispose();
       if (trail) {
-        trail.tgeo.dispose(); trail.mat.dispose(); trail.fadeMat.dispose(); trail.compMat.dispose();
+        trail.tgeo.dispose(); trail.mat.dispose(); trail.shellTex.dispose(); trail.fadeMat.dispose(); trail.compMat.dispose();
         trail.composite.geometry.dispose(); trail.fadeScene.children[0].geometry.dispose();
         trail.rts?.forEach((r) => r.dispose());
       }

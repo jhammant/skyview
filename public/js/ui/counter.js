@@ -1,15 +1,18 @@
 // One counts worker for the whole page, used by the live readout and by the
 // "Try these skies" links. Jobs run one at a time; live jobs jump the queue.
-// If a module worker cannot start, the same core function runs on the page.
-import { evaluateSky } from '../core/orbits.js';
+// If a module worker cannot start, the same count runs on the page in short steps.
+import { buildFleetAsync, evaluateSkyAsync } from '../core/orbits.js';
+import { CATALOGUE } from '../data/catalogue.js';
 
-export function createCounter(fleet) {
+export function createCounter() {
   let worker = null;
+  let resolveFleet;
+  const fleetReady = new Promise((resolve) => { resolveFleet = resolve; });
   const queue = [];
   let current = null, seq = 0;
 
-  function fallback(job) {
-    try { job.resolve(evaluateSky(fleet, job.state)); } catch (err) { job.reject(err); }
+  async function fallback(job) {
+    try { job.resolve(await evaluateSkyAsync(await fleetReady, job.state)); } catch (err) { job.reject(err); }
   }
 
   function pump() {
@@ -19,13 +22,18 @@ export function createCounter(fleet) {
     else {
       const job = current;
       // Yield first so a burst of fallback jobs cannot freeze the page.
-      setTimeout(() => { fallback(job); current = null; pump(); }, 0);
+      setTimeout(async () => { await fallback(job); current = null; pump(); }, 0);
     }
   }
 
   try {
     worker = new Worker(new URL('../workers/counts.js', import.meta.url), { type: 'module' });
     worker.onmessage = (e) => {
+      if (e.data.fleet) {
+        resolveFleet(e.data.fleet);
+        resolveFleet = null;
+        return;
+      }
       const job = current;
       current = null;
       if (job && e.data.id === job.id) {
@@ -33,18 +41,24 @@ export function createCounter(fleet) {
       }
       pump();
     };
-    worker.onerror = (e) => {
+    worker.onerror = worker.onmessageerror = (e) => {
       e.preventDefault?.();
       console.warn('Skyview: counts worker unavailable, counting on the page instead.');
+      worker.terminate();
       worker = null;
+      resolveFleet?.(buildFleetAsync(CATALOGUE));
       const job = current;
       current = null;
       if (job) queue.unshift(job);
       pump();
     };
-  } catch { worker = null; }
+  } catch {
+    worker = null;
+    resolveFleet(buildFleetAsync(CATALOGUE));
+  }
 
   return {
+    fleetReady,
     /** Count what an observer has overhead for this state. `priority` puts it at the front. */
     count(state, { priority = false } = {}) {
       return new Promise((resolve, reject) => {
@@ -53,7 +67,5 @@ export function createCounter(fleet) {
         pump();
       });
     },
-    /** Count straight away on this thread (used once, so the first numbers appear with the page). */
-    now: (state) => evaluateSky(fleet, state),
   };
 }
