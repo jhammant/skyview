@@ -110,6 +110,25 @@ export default async ({ open, evalJs, shot, sleep, logs, send, preload }) => {
   check('copied automatic bearing survives a time jump and reload', /Facing S,/.test(facing) && copied.includes('t=2026-12-18T16:')
     && copied.includes('&view=look,180,25,90') && await text('#sky .skv-n-facing') === facing);
 
+  // The bearing belongs to the place it was made for: a new place faces its own default.
+  await open('about:blank'); await open(URL0 + '#at=51.5072,-0.1276&t=2026-12-19T00:00Z&view=look,180,25,90', 1600, 900);
+  const opened = await text('#sky .skv-n-facing');
+  await clickText('#places', 'Sydney'); await sleep(800);
+  const moved = await text('#sky .skv-n-facing');
+  check('choosing a place after opening a link faces its default direction', /Facing S,/.test(opened) && /Facing N,/.test(moved), `${opened} -> ${moved}`);
+
+  // Nightfall in London on this night, a hair before the Sun reaches 18° down.
+  await open('about:blank'); await open(URL0 + '#at=51.5072,-0.1276&t=2026-12-22T17:58:02Z', 1600, 900);
+  const nightfallFacing = await text('#sky .skv-n-facing');
+  check('nightfall counts as dark: the view faces the equator', /Facing S,/.test(nightfallFacing), nightfallFacing);
+
+  // An example stays marked after its link gains a bearing and the page reloads.
+  const marked = () => evalJs(`document.querySelector('.sky-link[aria-current="true"] .sky-title')?.textContent ?? ''`);
+  await evalJs(`document.querySelector('.sky-link').click()`); await sleep(1200);
+  const example = await marked(), exampleHash = await evalJs(`location.hash`);
+  await open('about:blank'); await open(URL0 + exampleHash, 1600, 900); await sleep(800);
+  check('an opened example stays marked after a reload', example !== '' && exampleHash.includes('&view=') && await marked() === example, example);
+
   // 7b. Star precession follows a date change without reloading the catalogue.
   await open(URL0 + 'dev-sky.html?t=2026-01-01T00:00:00Z&paused=1', 1000, 700); await sleep(800);
   const p2026 = await evalJs(`window.__sky.sky.debug.stars()?.uniforms.uStarPrecession.value`);

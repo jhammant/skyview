@@ -1,4 +1,4 @@
-// Page entry: builds the fleet once, restores the scene from the link (or the
+// Page entry: starts the worker that builds the fleet, restores the scene from the link (or the
 // default scene), starts the clock, mounts both views and wires the controls.
 import { CATALOGUE, CATALOGUE_AS_OF } from './data/catalogue.js';
 import { fleetMetadata } from './core/orbits.js';

@@ -73,6 +73,7 @@ public/
 
 The scene lives in the URL hash, so a copied link opens the same place, time, satellites, settings and sky framing.
 It keeps the direction on screen even if Skyview chose it automatically and you later changed the time.
+Choosing another place turns the view back to that place's default direction.
 The "Try these skies" links use the same format, with their instants found by the sunset and Moon finders.
 
 If the star catalogue or Earth textures fail to load, the affected view shows a Retry button. The warning stays

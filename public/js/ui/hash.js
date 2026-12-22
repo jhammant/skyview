@@ -52,6 +52,9 @@ export function encodeScene(state) {
   return `#${parts.join('&')}`;
 }
 
+/** A scene's hash without its sky framing, to tell whether two links show the same scene. */
+export const withoutView = (hash) => hash.replace(/&view=[^&]*/, '');
+
 /**
  * Hash string → partial state. Anything missing or malformed is left out, so
  * the caller's defaults win for it. Returns null when there is no scene at all.

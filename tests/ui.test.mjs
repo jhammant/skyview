@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeScene, decodeScene } from '../public/js/ui/hash.js';
+import { encodeScene, decodeScene, withoutView } from '../public/js/ui/hash.js';
 import {
   toLocalSolar, fromLocalSolar, nightOf, fromNight, nightEvents, sunInWords, nightGradient, addDays, parseDate, SUNSET_ALT,
 } from '../public/js/ui/time.js';
@@ -47,6 +47,16 @@ test('hash: sky projection and camera framing survive a copied link', () => {
   assert.equal(decodeScene('#at=0,0&view=look,20,40,1000').skyView, undefined);
   assert.equal(decodeScene('#at=0,0&view=other').skyView, undefined);
   assert.equal(decodeScene('#at=0,0').skyView, undefined);
+});
+
+test('hash: an example is still recognised once the sky view has added its bearing', () => {
+  for (const s of buildSkies(Date.UTC(2026, 11, 22, 12))) {
+    const opened = encodeScene({ ...s.state, skyView: { proj: 'look', az: 180, alt: 25, fov: 90 } });
+    assert.notEqual(opened, s.hash);
+    assert.equal(withoutView(opened), s.hash);
+    assert.equal(withoutView(encodeScene({ ...s.state, skyView: { proj: 'all' } })), s.hash);
+    assert.equal(withoutView(s.hash), s.hash);
+  }
 });
 
 test('hash: look requires exactly three nonempty camera values', () => {

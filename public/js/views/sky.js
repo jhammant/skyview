@@ -26,6 +26,9 @@ const TRAIL_MAX_JUMP_S = 20 * 60;    // a bigger jump in time starts a fresh exp
 const DISC_MARGIN = 26;              // CSS px round the whole-sky disc for N/E/S/W
 const MOON_MIN_RADIUS_PX = 3.5;      // CSS px: at wide fields the Moon is drawn at least this big
 const MOON_REFRESH_MS = 60000;       // the Moon moves 0.008° against the stars in a minute
+// Just above the -18° where twilight ends. The page opens at nightfall, found to within
+// half a minute, and that already counts as dark: otherwise loading speed picks the bearing.
+const TWILIGHT_FACING_ALT = -17.9;
 const ECLIPTIC_OBLIQUITY = 23.44 * DEG;
 
 const phaseWords = (name) => name.charAt(0).toLowerCase() + name.slice(1); // 'Full Moon' -> 'full Moon'
@@ -39,6 +42,9 @@ export function twilightWord(sunAltDeg) {
 }
 
 export function createSkyView(container, { store, fleet, view: startView, census: wantCensus, hideStars } = {}) {
+  // A starting view with its own framing (the dev page) stays put when the observer moves.
+  const hasLook = (v) => v && (v.az != null || v.alt != null || v.fov != null);
+  const fixedLook = hasLook(startView);
   startView ??= store.get().skyView;
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
   const root = document.createElement('div');
@@ -60,8 +66,6 @@ export function createSkyView(container, { store, fleet, view: startView, census
     width: 1, height: 1, dpr: 1, discR: 1,
     camR: [1, 0, 0], camU: [0, 0, 1], camF: [0, 1, 0], scale: [1, 1],
   };
-  const hasLook = (v) => v && !v.auto && (v.az != null || v.alt != null || v.fov != null);
-  let userSetLook = hasLook(startView);
   if (startView?.az != null) view.az = +startView.az;
   if (startView?.alt != null) view.alt = +startView.alt;
   // the starting view may zoom past the reader's 30° limit, to inspect the Moon's disc (dev page)
@@ -151,14 +155,13 @@ export function createSkyView(container, { store, fleet, view: startView, census
     const n = sun[0] * obs.north[0] + sun[1] * obs.north[1] + sun[2] * obs.north[2];
     const u = sun[0] * obs.up[0] + sun[1] * obs.up[1] + sun[2] * obs.up[2];
     const alt = Math.asin(u) / DEG;
-    if (alt < 0 && alt > -18) view.az = ((Math.atan2(e, n) / DEG) + 360) % 360;
+    if (alt < 0 && alt > TWILIGHT_FACING_ALT) view.az = ((Math.atan2(e, n) / DEG) + 360) % 360;
     else view.az = s.lat >= 0 ? 180 : 0;
     view.alt = 25;
-    // Time can change without moving the camera. Save the actual bearing for
-    // sharing, but still choose a new default when the observer moves.
-    if (view.proj === 0) store.set({ skyView: { ...framing(), auto: true } });
+    // Time can change without moving the camera, so save the actual bearing for sharing.
+    if (view.proj === 0) store.set({ skyView: framing() });
   }
-  if (!userSetLook) faceDefault();
+  if (!hasLook(startView)) faceDefault();
 
   function updateCamera() {
     const w = view.width, h = view.height;
@@ -214,13 +217,14 @@ export function createSkyView(container, { store, fleet, view: startView, census
         if (v.az != null) view.az = +v.az;
         if (v.alt != null) view.alt = +v.alt;
         if (v.fov != null) view.fov = +v.fov;
-        userSetLook = hasLook(v);
       } else {
-        view.proj = 0; view.fov = 90; userSetLook = false;
+        view.proj = 0; view.fov = 90;
         faceDefault();
       }
       updateCamera(); overlay.syncButtons(); labelsDirty = true;
-    } else if (('lat' in patch || 'lon' in patch) && !userSetLook) {
+    } else if (('lat' in patch || 'lon' in patch) && !fixedLook) {
+      // A new place without its own framing: face where its satellites are, even if this
+      // page came from a link that carried a bearing.
       faceDefault(); updateCamera(); labelsDirty = true;
     }
   });
